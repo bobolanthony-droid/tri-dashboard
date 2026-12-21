@@ -4,6 +4,7 @@ All athlete-specific rules live in the constants below.
 """
 import base64
 import json
+import math
 import os
 import re
 import statistics
@@ -33,9 +34,15 @@ SWIM_REST_FACTOR = 1.35                 # a length slower than 1.35x median incl
 PBKDF2_ITER = 310_000
 Z2_WARMUP_S = 300                       # ignore the first 5 min (HR still rising)
 Z2_MIN_S = 300                          # a session needs 5+ min in the Z2 band to count
-TARGET_FROM = "2026-11-17"              # fitness target path starts here, from that day's CTL
-TARGET_PEAK_CTL = 50                    # race-ready fitness for an age-group Olympic, reached 2 weeks out
-TARGET_TAPER_DAYS = 14                  # taper: fitness eases ~10% into race day
+# Fitness target path. To aim higher or lower, edit TARGET_PEAK_CTL only: the ramp and the weekly
+# loads are worked out from it (about 4-5 h/week supports 28-30).
+TARGET_PEAK_CTL = 29                    # fitness when the taper starts
+TARGET_FROM = "2026-12-21"              # first week of the path; it starts from the CTL of the day before
+TARGET_MAX_RAMP = 1.5                   # never ask for more than this CTL gain in a week
+TARGET_RECOVERY_EVERY = 4               # every 4th week is a recovery week...
+TARGET_RECOVERY_DIP = 0.5               # ...where CTL drops by this much
+TARGET_TAPER_DAYS = 10                  # days between the peak and race day
+TARGET_TAPER_LOAD = 0.5                 # daily load in the taper, as a share of the last build week's
 
 SPORTS = {
     "Swim": "Swim", "OpenWaterSwim": "Swim",
@@ -203,25 +210,62 @@ def z2_benchmark(a, sport):
     return {"lo": lo + 1, "hi": hi, "secs": len(vals), **({"pace": 1000 / m} if sport == "Run" else {"w": round(m)})}
 
 
-def target_path(wellness):
-    """Daily target CTL: linear build from TARGET_FROM to the peak, then a taper into race day."""
-    start = next((w.get("ctl") for w in reversed(wellness) if w["id"] <= TARGET_FROM and w.get("ctl") is not None), None)
-    if start is None:
+def target_path(wellness, load_per_hour):
+    """Daily target CTL and the weekly load that produces it, using intervals.icu's own formula
+    (CTL moves toward the day's load by 1 - e^(-1/42)). Mon-Sun weeks: build weeks share one ramp,
+    sized to hit TARGET_PEAK_CTL when the taper starts and capped at TARGET_MAX_RAMP; every
+    TARGET_RECOVERY_EVERY-th week dips; then the taper runs to race morning."""
+    before = [w for w in wellness if w["id"] < TARGET_FROM and w.get("ctl") is not None]
+    if not before:
         return None
-    d0 = date.fromisoformat(TARGET_FROM)
-    peak_day = RACE_DATE - timedelta(days=TARGET_TAPER_DAYS)
-    race_ctl = TARGET_PEAK_CTL * 0.9
-    path, d = [], d0
-    while d <= RACE_DATE:
-        if d <= peak_day:
-            v = start + (TARGET_PEAK_CTL - start) * (d - d0).days / (peak_day - d0).days
-        else:
-            v = TARGET_PEAK_CTL + (race_ctl - TARGET_PEAK_CTL) * (d - peak_day).days / TARGET_TAPER_DAYS
-        path.append([d.isoformat(), round(v, 1)])
-        d += timedelta(days=1)
-    weekly = (TARGET_PEAK_CTL - start) / ((peak_day - d0).days / 7)
-    return {"from": TARGET_FROM, "start": round(start, 1), "peak": TARGET_PEAK_CTL, "peakDay": peak_day.isoformat(),
-            "race": round(race_ctl, 1), "perWeek": round(weekly, 1), "path": path}
+    start, atl = before[-1]["ctl"], before[-1].get("atl") or before[-1]["ctl"]
+    first = date.fromisoformat(TARGET_FROM)
+    first -= timedelta(days=first.weekday())
+    taper_from = RACE_DATE - timedelta(days=TARGET_TAPER_DAYS)
+
+    # Blocks of [first day, days, kind]; the last one is short if the taper starts mid-week
+    blocks, d = [], first
+    while d < taper_from:
+        blocks.append([d, min(7, (taper_from - d).days), "build"])
+        d += timedelta(days=7)
+    for i in range(TARGET_RECOVERY_EVERY - 1, len(blocks) - 1, TARGET_RECOVERY_EVERY):
+        blocks[i][2] = "recovery"   # never the last block: the taper follows it
+    n_rec = sum(k == "recovery" for _, _, k in blocks)
+    build_weeks = sum(n / 7 for _, n, k in blocks if k == "build")
+    needed = (TARGET_PEAK_CTL - start + TARGET_RECOVERY_DIP * n_rec) / build_weeks if build_weeks else 0
+    ramp = max(0, min(needed, TARGET_MAX_RAMP))
+
+    ctl, path = start, [[(first - timedelta(days=1)).isoformat(), round(start, 1)]]
+    weeks = {}
+
+    def add_days(d0, n, load, kind):
+        nonlocal ctl, atl
+        for i in range(n):
+            d = d0 + timedelta(days=i)
+            ctl += (load - ctl) * (1 - math.exp(-1 / 42))
+            atl += (load - atl) * (1 - math.exp(-1 / 7))
+            path.append([d.isoformat(), round(ctl, 1)])
+            w = weeks.setdefault((d - timedelta(days=d.weekday())).isoformat(), {"load": 0, "kind": kind})
+            w["load"] += load
+            w["ctl"] = round(ctl, 1)
+
+    build_load = 0
+    for d0, n, kind in blocks:
+        change = ramp * n / 7 if kind == "build" else -TARGET_RECOVERY_DIP
+        load = max(0, ctl + change / (1 - math.exp(-n / 42)))   # constant daily load giving that change
+        build_load = load if kind == "build" else build_load
+        add_days(d0, n, load, kind)
+    peak = ctl
+    add_days(taper_from, TARGET_TAPER_DAYS, build_load * TARGET_TAPER_LOAD, "taper")
+    path.append([RACE_DATE.isoformat(), round(ctl, 1)])
+
+    return {"from": first.isoformat(), "start": round(start, 1), "goal": TARGET_PEAK_CTL, "peak": round(peak, 1),
+            "peakDay": (taper_from - timedelta(days=1)).isoformat(), "ramp": round(ramp, 1), "maxRamp": TARGET_MAX_RAMP,
+            "capped": needed > TARGET_MAX_RAMP, "dip": TARGET_RECOVERY_DIP, "every": TARGET_RECOVERY_EVERY,
+            "taperDays": TARGET_TAPER_DAYS, "raceDay": RACE_DATE.isoformat(), "race": round(ctl, 1), "raceForm": round(ctl - atl),
+            "loadPerHour": round(load_per_hour) if load_per_hour else None, "path": path,
+            "weeks": [{"w": k, "load": 5 * round(v["load"] / 5), "kind": v["kind"], "ctl": v["ctl"],
+                       "h": round(v["load"] / load_per_hour, 1) if load_per_hour else None} for k, v in sorted(weeks.items())]}
 
 
 def ftp_history(acts_raw, athlete, today):
@@ -376,7 +420,7 @@ def main():
     well_rows = []
     for w in wellness:
         eftp = next((s.get("eftp") for s in (w.get("sportInfo") or []) if s.get("type") == "Ride"), None)
-        well_rows.append({"d": w["id"], "ctl": w.get("ctl"), "atl": w.get("atl"), "rhr": w.get("restingHR"),
+        well_rows.append({"d": w["id"], "ctl": w.get("ctl"), "atl": w.get("atl"), "load": w.get("ctlLoad"), "rhr": w.get("restingHR"),
                           "sleep": (w["sleepSecs"] / 3600) if w.get("sleepSecs") else None,
                           "sleepScore": w.get("sleepScore"), "eftp": eftp})
         if w["id"] < today and not w.get("restingHR"):
@@ -489,6 +533,10 @@ def main():
     sens = (40000 / bike_speed(race_w + 10, mass) - bike_t)
     cross.append(f"Bike sensitivity: +10 W race power changes the bike split by {sens / 60:+.1f} min")
 
+    # Typical load per training hour over the last 8 weeks, to express the weekly targets in hours
+    recent = [r for r in acts if r["load"] and r["mov"] and r["d"] >= (date.today() - timedelta(days=56)).isoformat()]
+    load_per_hour = sum(r["load"] for r in recent) / (sum(r["mov"] for r in recent) / 3600) if recent else None
+
     payload = {
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "today": today,
         "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -496,7 +544,7 @@ def main():
         "race": {"date": RACE_DATE.isoformat(), "goal": GOAL_SECS, "lastSprint": LAST_SPRINT},
         "ftp": {"w": ftp_now["w"], "history": ftp_hist},
         "longRunM": LONG_RUN_M,
-        "target": target_path(wellness),
+        "target": target_path(wellness, load_per_hour),
         "acts": acts, "well": well_rows, "plan": plan, "planExcludedStrength": excluded_strength,
         "css": {"history": css_hist, "threshold": thr_pace, "missed": css_missed},
         "curves": {"power": [{"id": c.get("id"), "label": power_label(c.get("id"), c.get("label")), "secs": c.get("secs"), "values": c.get("values")}

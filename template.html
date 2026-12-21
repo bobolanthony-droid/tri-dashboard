@@ -156,6 +156,10 @@ a { color: var(--accent); }
     <h3>Fitness vs race-day target</h3>
     <div class="chart"><canvas id="cTarget"></canvas></div>
     <p class="small" id="targetNote"></p>
+    <h3>Weekly load: required vs done</h3>
+    <div class="chart"><canvas id="cWeekLoad"></canvas></div>
+    <p class="small" id="weekLoadNote"></p>
+    <details class="older" id="weekLoadBox"><summary>Required load, week by week</summary><table id="weekLoadTable"></table></details>
     <h3>Weekly change in fitness</h3>
     <div class="chart"><canvas id="cRamp"></canvas></div>
     <ul class="list" id="rampList"></ul>
@@ -547,7 +551,29 @@ function renderProgress(acts, well) {
         line("Your fitness (CTL)", act, COL.Swim, { pointRadius: act.map((_, i) => (i === lastI ? 5 : 0)) }),
         line("Target path", td.map(d => tmap[d] ?? null), COL.muted, { borderDash: [5, 4], borderWidth: 1.5, tension: 0, spanGaps: false })] },
       options: opts({ plugins: { tooltip: { callbacks: { label: c => (c.parsed.y == null ? null : ` ${c.dataset.label}: ${c.parsed.y.toFixed(1)}`) } } } }) });
-    document.getElementById("targetNote").textContent = `Target: from fitness ${tg.start} on ${fmtD(tg.from)} to ${tg.peak} by ${fmtD(tg.peakDay)} (about +${tg.perWeek} a week, a safe ramp), then a 2-week taper to about ${tg.race} on race day so you start fresh. Above the dashed line = ahead of plan.`;
+    document.getElementById("targetNote").textContent = `Target: from fitness ${tg.start} to ${tg.peak} by ${fmtD(tg.peakDay)}, gaining about ${tg.ramp} in each build week, with a recovery week (−${tg.dip}) every ${tg.every}th week. Then a ${tg.taperDays}-day taper to about ${tg.race} on race morning, with form around ${tg.raceForm >= 0 ? "+" : "−"}${Math.abs(tg.raceForm)}. Above the dashed line = ahead of plan.` +
+      (tg.capped ? ` A peak of ${tg.goal} would need more than the +${tg.maxRamp} a week limit, so the path stops at ${tg.peak}.` : "");
+  }
+
+  // Weekly load the target path needs (dashed, like the path above) vs load done, Mon-Sun.
+  if (!showEmpty("cWeekLoad", !tg, "Target path starts once there is wellness data")) {
+    const req = Object.fromEntries(tg.weeks.map(w => [w.w, w])), tw = [], cur = monday(D.today);
+    for (let k = addDays(tg.from, -28); k <= tg.weeks[tg.weeks.length - 1].w; k = addDays(k, 7)) tw.push(k);
+    const doneIn = k => Math.round(D.well.filter(w => w.d >= k && w.d <= addDays(k, 6) && w.d <= D.today).reduce((s, w) => s + (w.load || 0), 0));
+    const hrs = w => (w.h != null ? ` (≈ ${w.h.toFixed(1)} h)` : "");
+    mk("cWeekLoad", { data: { labels: tw.map(fmtD), datasets: [
+        line("Required", tw.map(k => req[k]?.load ?? null), COL.ink2, { borderDash: [5, 4], tension: 0, pointRadius: 3, pointBackgroundColor: tw.map(k => (req[k]?.kind === "build" ? COL.ink2 : COL.surface)) }),
+        bar("Done", tw.map(k => (k <= cur ? doneIn(k) : null)), COL.Swim)] },
+      options: opts({ scales: { y: { beginAtZero: true } }, plugins: { tooltip: { callbacks: {
+        title: it => { const w = req[tw[it[0].dataIndex]]; return `Week of ${it[0].label}${w ? ` · ${w.kind}` : ""}`; },
+        label: c => { if (c.parsed.y == null) return null; const w = req[tw[c.dataIndex]];
+          return c.dataset.label === "Required" ? ` Required: ${w.load}${hrs(w)}` : ` Done: ${c.parsed.y}`; } } } } }) });
+    const w = req[cur], done = doneIn(cur);
+    document.getElementById("weekLoadNote").textContent = (w ? `This week (${w.kind}): ${w.load} needed${hrs(w)}, ${done} done, ${done >= w.load ? "target reached" : `${w.load - done} to go`}. ` : "") +
+      `Hollow points are recovery and taper weeks.` + (tg.loadPerHour ? ` Hours assume your recent average of ${tg.loadPerHour} load per hour, padel included.` : "");
+    const tb = clear("weekLoadTable");
+    tb.append(el("tr", {}, el("th", {}, "Week of"), el("th", {}, "Type"), el("th", {}, "Load"), el("th", {}, "Hours"), el("th", {}, "Fitness after")));
+    for (const x of tg.weeks) tb.append(el("tr", {}, el("td", {}, fmtD(x.w)), el("td", {}, x.kind), el("td", {}, String(x.load)), el("td", {}, x.h != null ? x.h.toFixed(1) : "–"), el("td", {}, x.ctl.toFixed(1))));
   }
 
   // weekly CTL change (always weekly; the ramp flag is a weekly rule)
@@ -870,7 +896,7 @@ function renderScore() {
   const tv = D.target && targetAt(D.today), w = latestWell();
   if (tv != null && w) {
     const diff = w.ctl - tv;
-    al.append(el("li", {}, el("span", { class: "pill " + (diff < -3 ? "st-warning" : "st-good") }, diff < -3 ? "⚠ behind" : "✓ on track"),
+    al.append(el("li", {}, el("span", { class: "pill " + (diff < -2 ? "st-warning" : "st-good") }, diff < -2 ? "⚠ behind" : "✓ on track"),
       el("span", { class: "t" }, `Fitness ${w.ctl.toFixed(1)} vs race-day target path ${tv.toFixed(1)} (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(1)}).`)));
   }
   const tb = clear("scoreTable");
