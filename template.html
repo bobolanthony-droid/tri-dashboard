@@ -73,6 +73,24 @@ th:first-child, td:first-child { text-align: left; }
 th { color: var(--muted); font-weight: 500; font-size: 12px; border-top: none; }
 tr.total td { font-weight: 700; border-top: 1px solid var(--axis); }
 tr.weak td:first-child::after { content: " · weakest link"; color: var(--warning); font-weight: 600; font-size: 12px; }
+.races { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 8px; margin-top: 10px; }
+.race .v { font-variant-numeric: tabular-nums; }
+.phasebar { display: flex; gap: 2px; position: relative; margin: 12px 0 4px; }
+.phasebar span { height: 10px; border-radius: 3px; background: var(--axis); min-width: 3px; }
+.phasebar span.past { background: var(--muted); }
+.phasebar span.now { background: var(--accent); }
+.phasebar i { position: absolute; top: -4px; bottom: -4px; width: 2px; background: var(--ink); border-radius: 1px; }
+.phase { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; padding: 8px 10px; border-top: 1px solid var(--grid); font-size: 14px; }
+.phase .r { text-align: right; font-variant-numeric: tabular-nums; }
+.phase.now { background: var(--surface-2); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; }
+.mile { padding: 6px 0; font-size: 14px; }
+.mile .top { display: flex; justify-content: space-between; gap: 10px; }
+.mile .top span:last-child { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.track { height: 8px; border-radius: 4px; background: var(--grid); overflow: hidden; margin: 4px 0 2px; }
+.track div { height: 100%; border-radius: 4px; background: var(--accent); }
+.track.ok div { background: var(--good); }
+.stamp { font-size: 12px; color: var(--muted); }
+.stamp .pill { margin-left: 6px; }
 .small { font-size: 12px; color: var(--muted); }
 ul.notes { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--ink-2); }
 ul.notes li { margin: 3px 0; }
@@ -101,6 +119,7 @@ a { color: var(--accent); }
   <header>
     <h1>Olympic tri · road to sub-3:00</h1>
     <div class="sub" id="meta"></div>
+    <div class="races" id="raceBox"></div>
     <div class="row" id="syncRow">
       <button class="chip" id="syncBtn" type="button">⟳ Sync now</button>
       <span class="sub" id="syncStatus"></span>
@@ -119,16 +138,32 @@ a { color: var(--accent); }
     <p class="small" style="margin:4px 0 0">Tap a chart to see values; tap the same spot again or anywhere outside to hide them.</p>
   </div>
   <nav class="row" aria-label="Jump to section" style="margin-top:10px">
-    <a class="chip" href="#sec-score">Progress</a><a class="chip" href="#sec-week">Week</a><a class="chip" href="#sec-progress">Load</a>
+    <a class="chip" href="#sec-road">Plan</a><a class="chip" href="#sec-score">Progress</a><a class="chip" href="#sec-week">Week</a><a class="chip" href="#sec-progress">Load</a>
     <a class="chip" href="#sec-swim">Swim</a><a class="chip" href="#sec-bike">Bike</a><a class="chip" href="#sec-run">Run</a>
     <a class="chip" href="#sec-hr">Heart rate</a><a class="chip" href="#sec-proj">Race</a>
   </nav>
 
   <section class="kpis" id="kpis" style="margin-top:12px"></section>
 
+  <section class="card" id="sec-road">
+    <h2>Race plan</h2>
+    <p class="small" style="margin:0">Hours are moving time across all sports, padel included, races left out. Not affected by the filters.</p>
+    <p class="calc stamp"></p>
+    <div class="phasebar" id="phaseBar" aria-hidden="true"></div>
+    <div id="phaseList"></div>
+    <h3>Weekly hours: actual vs target</h3>
+    <div class="chart"><canvas id="cPlanHours"></canvas></div>
+    <p class="small" id="planHoursNote"></p>
+    <h3>Milestones</h3>
+    <p class="small" style="margin:0" id="mileSub"></p>
+    <div id="mileBox"></div>
+    <p class="small">Continuous swim: the watch adds wall rests to the next length, so a length over 35% slower than usual ends the block. One very slow length can therefore split a swim you did without stopping. Brick: a run starting within 30 minutes of a ride. Races don't count.</p>
+  </section>
+
   <section class="card" id="sec-score">
     <h2>Progress: last 4 weeks vs the 4 before</h2>
     <p class="small" style="margin:0">▲ better · ▼ worse · ≈ steady, for the same metric over two 28-day windows ending today. Tap a row for how it's measured and a link to its chart. Not affected by the filters.</p>
+    <p class="calc stamp"></p>
     <ul class="list" id="scoreAlerts"></ul>
     <table id="scoreTable"></table>
   </section>
@@ -136,11 +171,13 @@ a { color: var(--accent); }
   <section class="card" id="sec-week">
     <h2>This week</h2>
     <p class="small" style="margin:0" id="weekSub"></p>
+    <p class="calc stamp"></p>
     <div id="weekBox"></div>
   </section>
 
   <section class="card" id="sec-progress">
     <h2>Progression</h2>
+    <p class="calc stamp"></p>
     <h3 id="hoursTitle">Hours by sport</h3>
     <div class="chart"><canvas id="cHours"></canvas></div>
     <h3 id="loadTitle">Training load by sport</h3>
@@ -153,13 +190,13 @@ a { color: var(--accent); }
       <div><b>Ramp flag</b> – a week where fitness rises by 5 or more. That is a steep build; sustained, it raises injury and illness risk.</div>
     </div>
     <div class="chart tall"><canvas id="cCtl"></canvas></div>
-    <h3>Fitness vs race-day target</h3>
+    <h3>Fitness vs your race plan</h3>
     <div class="chart"><canvas id="cTarget"></canvas></div>
     <p class="small" id="targetNote"></p>
-    <h3>Weekly load: required vs done</h3>
+    <h3>Weekly load: planned vs done</h3>
     <div class="chart"><canvas id="cWeekLoad"></canvas></div>
     <p class="small" id="weekLoadNote"></p>
-    <details class="older" id="weekLoadBox"><summary>Required load, week by week</summary><table id="weekLoadTable"></table></details>
+    <details class="older" id="weekLoadBox"><summary>Planned hours and load, week by week</summary><table id="weekLoadTable"></table></details>
     <h3>Weekly change in fitness</h3>
     <div class="chart"><canvas id="cRamp"></canvas></div>
     <ul class="list" id="rampList"></ul>
@@ -205,6 +242,7 @@ a { color: var(--accent); }
   <section class="card" id="sec-hr">
     <h2>Heart-rate trends</h2>
     <p class="small" style="margin:0">Is your heart doing the same work more cheaply? Compares your sessions in the selected range with your first sessions.</p>
+    <p class="calc stamp"></p>
     <div class="kpis" id="hrKpis" style="margin-top:10px"></div>
     <h3>Aerobic efficiency by sport (your first 3 sessions = 100)</h3>
     <div class="chart tall"><canvas id="cEffIdx"></canvas></div>
@@ -228,13 +266,15 @@ a { color: var(--accent); }
   </section>
 
   <section class="card" id="sec-proj">
-    <h2>Olympic race projection</h2>
+    <h2>Lake 62 projection</h2>
+    <p class="stamp" id="projStamp"></p>
     <p class="sub" id="projSub"></p>
     <table id="projTable"></table>
-    <h3>Projected finish over time</h3>
+    <ul class="list" id="weakBox"></ul>
+    <h3>Benchmark estimate over time (trend only)</h3>
     <div class="chart"><canvas id="cProjHist"></canvas></div>
-    <p class="small">The projection as it stood on each day, using only the tests and runs done by then. It moves when a benchmark changes: a CSS test, a faster 5 km+ run, or a new FTP.</p>
-    <h3>Assumptions</h3>
+    <p class="small" id="estNote"></p>
+    <h3>What the estimate assumes</h3>
     <ul class="notes" id="projAssume"></ul>
     <h3>Cross-checks</h3>
     <ul class="notes" id="projCross"></ul>
@@ -242,6 +282,7 @@ a { color: var(--accent); }
 
   <section class="card" id="sec-flags">
     <h2>Data quality</h2>
+    <p class="calc stamp"></p>
     <div class="row" id="flagCounts"></div>
     <ul class="list" id="flagList"></ul>
     <details class="older" id="flagOlderBox"><summary id="flagOlderSum"></summary><ul class="list" id="flagOlder"></ul></details>
@@ -382,10 +423,49 @@ function start(data) {
   setRange(S.range, false);
   buildControls();
   const m = document.getElementById("meta");
-  const wk = Math.ceil((new Date(D.race.date) - new Date(D.today)) / 6048e5);
-  m.textContent = `Race ~${fmtD(D.race.date)} 2027 · ${wk} weeks to go · data synced ${D.lastSync ? D.lastSync.replace("T", " ").replace("Z", " UTC") : D.generated}`;
+  m.textContent = `Data synced ${D.lastSync ? D.lastSync.replace("T", " ").replace("Z", " UTC") : D.generated}`;
+  buildRaces();
   initSync();
   render();
+}
+
+// ---------- race countdowns ----------
+// Counts to 00:00 on race day by this device's clock, so it stays right between daily rebuilds.
+const localDay = d => new Date(+d.slice(0, 4), +d.slice(5, 7) - 1, +d.slice(8, 10));
+const WDAY = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const fmtDY = d => `${fmtD(d)} ${d.slice(0, 4)}`;
+function countdown(d, now = new Date()) {
+  const t0 = localDay(d), next = new Date(t0); next.setDate(next.getDate() + 1);
+  if (now >= next) return "Done";
+  if (now >= t0) return "Race day!";
+  // Whole calendar days first, then the rest of today, so the clock change in March can't shift it.
+  const today0 = new Date(now); today0.setHours(0, 0, 0, 0);
+  const days = Math.round((t0 - today0) / 864e5) - 1;
+  const mid = new Date(today0); mid.setDate(mid.getDate() + 1);
+  const mins = Math.ceil((mid - now) / 6e4), full = mins >= 1440;
+  return `${days + (full ? 1 : 0)}d ${full ? 0 : Math.floor(mins / 60)}h ${String(full ? 0 : mins % 60).padStart(2, "0")}m`;
+}
+function buildRaces() {
+  const box = clear("raceBox");
+  const vals = D.races.map(r => {
+    const v = el("div", { class: "v" });
+    box.append(el("div", { class: "kpi race" }, el("div", { class: "l" }, `${r.prio} race · ${r.full}`), v,
+      el("div", { class: "s" }, `${WDAY[localDay(r.date).getDay()]} ${fmtDY(r.date)} · ${r.dist}`), r.note ? el("div", { class: "s" }, r.note[0].toUpperCase() + r.note.slice(1)) : null));
+    return v;
+  });
+  const tick = () => D.races.forEach((r, i) => { vals[i].textContent = countdown(r.date); });
+  tick(); setInterval(tick, 5e3);
+}
+
+// ---------- verdict dates ----------
+const STALE_DAYS = 28;
+const ageDays = d => Math.floor((Date.now() - localDay(d)) / 864e5);
+// "Written 21 Dec 2026", plus a warning once it is older than 4 weeks (by this device's clock).
+function stamp(e, verb, d, tail = "") {
+  e.replaceChildren(`${verb} ${fmtDY(d)}${tail}`);
+  const a = ageDays(d);
+  if (a > STALE_DAYS) e.append(el("span", { class: "pill st-warning" }, `⚠ ${Math.floor(a / 7)} weeks old, ${verb === "Written" ? "review it" : "sync again"}`));
+  return e;
 }
 
 // ---------- on-demand sync ----------
@@ -471,7 +551,10 @@ function render() {
   document.getElementById("sec-swim").classList.toggle("hidden", !S.sports.has("Swim"));
   document.getElementById("sec-bike").classList.toggle("hidden", !S.sports.has("Bike"));
   document.getElementById("sec-run").classList.toggle("hidden", !S.sports.has("Run"));
+  const syncDay = (D.lastSync || D.today).slice(0, 10);
+  document.querySelectorAll(".calc").forEach(e => stamp(e, "Verdicts calculated", syncDay));
   renderKpis(acts);
+  renderRoad();
   renderScore();
   renderWeek();
   renderProgress(acts, well);
@@ -486,20 +569,77 @@ function render() {
 }
 
 function latestWell() { return [...D.well].reverse().find(w => w.ctl != null); }
-function projTotal() { const L = D.projection.legs; return Object.values(L).every(v => v != null) ? Object.values(L).reduce((a, b) => a + b, 0) : null; }
+const projRange = () => D.projection.legs.reduce((t, [, lo, hi]) => [t[0] + lo, t[1] + hi], [0, 0]);
+const fmtMin = m => `${Math.floor(m / 60)}:${String(m % 60).padStart(2, "0")}`;
 
 function renderKpis(acts) {
   const k = clear("kpis");
   const w = latestWell();
   const hrs = acts.reduce((s, a) => s + a.mov, 0) / 3600;
   const nWeeks = Math.max(1, (new Date(S.to) - new Date(S.from)) / 6048e5);
-  const tot = projTotal();
+  const [plo, phi] = projRange();
   const tile = (l, v, s, cls = "") => el("div", { class: "kpi" }, el("div", { class: "l" }, l), el("div", { class: "v " + cls }, v), el("div", { class: "s" }, s));
   k.append(tile("Fitness · CTL", w ? w.ctl.toFixed(0) : "–", w ? `fatigue ${w.atl.toFixed(0)} · form ${(w.ctl - w.atl).toFixed(0)}` : ""));
-  k.append(tile("Projected Olympic", tot ? fmtHMS(tot) : "–", tot ? `${fmtDelta(tot - D.race.goal)} vs 3:00:00` : "", tot && tot <= D.race.goal ? "st-good" : ""));
+  k.append(tile("Lake 62 projection", `${fmtMin(plo)}–${fmtMin(phi)}`, `${D.projection.confidence} confidence · written ${fmtDY(D.projection.date)}${ageDays(D.projection.date) > STALE_DAYS ? " ⚠ old" : ""}`));
   k.append(tile("Training in range", `${hrs.toFixed(1)} h`, `${(hrs / nWeeks).toFixed(1)} h/week · ${acts.length} sessions`));
   const vs = scoreRows().map(verdict), up = vs.filter(v => v === 1).length, dn = vs.filter(v => v === -1).length;
   k.append(tile("Progress · 4 weeks", `${up} ▲ · ${dn} ▼`, `${up} metrics better, ${dn} worse vs the 4 weeks before`, up > dn ? "st-good" : dn > up ? "st-serious" : ""));
+}
+
+const fmtH1 = h => `${+h.toFixed(1)}`;
+const fmtRange = (lo, hi) => (lo === hi ? fmtH1(lo) : `${fmtH1(lo)}–${fmtH1(hi)}`);
+const weekHours = w => D.acts.filter(a => a.d >= w && a.d <= addDays(w, 6) && !a.race).reduce((s, a) => s + a.mov, 0) / 3600;
+function renderRoad() {
+  const t = D.today, cur = monday(t), PW = D.planWeeks, span = (a, b) => (new Date(b) - new Date(a)) / 864e5 + 1;
+  const first = D.phases[0].from, last = D.phases[D.phases.length - 1].to;
+  const state = ph => (t > ph.to ? "past" : t >= ph.from ? "now" : "");
+  const bar = clear("phaseBar");
+  for (const ph of D.phases) bar.append(el("span", { class: state(ph), style: `flex:${span(ph.from, ph.to)} 1 0` }));
+  if (t >= first && t <= last) bar.append(el("i", { style: `left:${(100 * (span(first, t) - 0.5) / span(first, last)).toFixed(1)}%` }));
+  const list = clear("phaseList");
+  D.phases.forEach((ph, i) => {
+    const ws = PW.filter(w => w.phase === i), st = state(ph), done = ws.filter(w => addDays(w.w, 6) < t);
+    const race = D.races.find(r => r.id === ph.race);
+    const target = ph.hours.map(([lo, hi]) => `${fmtRange(lo, hi)} h`).join(", then ") + (ph.hours.length > 1 ? "" : ws.length > 1 ? "/week" : "") + (race ? " + race" : "");
+    const row = el("div", { class: "phase " + st }, el("div", {}, el("b", {}, ph.name), st === "now" ? el("span", { class: "small" }, ` · now, week ${ws.findIndex(w => w.w === cur) + 1} of ${ws.length}`) : null),
+      el("div", { class: "r" }, target), el("div", { class: "small" }, `${fmtD(ph.from)} – ${fmtD(ph.to)}`),
+      el("div", { class: "r small" }, done.length ? `averaged ${fmtH1(done.reduce((s, w) => s + weekHours(w.w), 0) / done.length)} h` : ""));
+    if (st === "now") {
+      const w = ws.find(x => x.w === cur), h = weekHours(cur), left = Math.round((w.lo - h) * 60) / 60;
+      row.append(el("div", { style: "grid-column:1/-1" }, `This week: ${fmtHM(h * 3600)} of ${fmtRange(w.lo, w.hi)} h${w.easy ? " (easy week)" : ""}. ` +
+        (left > 0 ? `${fmtHM(left * 3600)} to go.` : h > w.hi + 0.25 ? "Above the target." : "Target reached.")));
+    }
+    list.append(row);
+  });
+
+  // Four weeks of history lead into the plan; the band is the target range, narrow bars are hours done.
+  const wks = []; for (let k = addDays(first, -28); k <= last; k = addDays(k, 7)) wks.push(k);
+  const by = Object.fromEntries(PW.map(w => [w.w, w]));
+  mk("cPlanHours", { type: "bar", data: { labels: wks.map(fmtD), datasets: [
+      { type: "bar", label: "Done", data: wks.map(k => (k <= cur ? +weekHours(k).toFixed(2) : null)), backgroundColor: COL.accent, borderRadius: 2, grouped: false, barPercentage: 0.5, categoryPercentage: 1, order: 1 },
+      { type: "bar", label: "Target range", data: wks.map(k => (by[k] ? [by[k].lo, by[k].hi] : null)), backgroundColor: wks.map(k => (by[k]?.easy ? "rgba(195,194,183,0.55)" : "rgba(195,194,183,0.28)")), borderSkipped: false, borderRadius: 2, minBarLength: 4, grouped: false, barPercentage: 0.95, categoryPercentage: 1, order: 2 }] },
+    options: opts({ scales: { y: { beginAtZero: true, suggestedMax: 5, ticks: { callback: v => `${v} h` } } }, plugins: { tooltip: { callbacks: {
+      title: it => { const w = by[wks[it[0].dataIndex]]; return `Week of ${it[0].label}${w ? ` · ${D.phases[w.phase].name}${w.easy ? " (easy)" : ""}` : ""}`; },
+      label: c => { if (c.raw == null) return null; const w = by[wks[c.dataIndex]];
+        return c.dataset.label === "Done" ? ` Done: ${fmtHM(c.raw * 3600)}` : ` Target: ${fmtRange(w.lo, w.hi)} h${w.race ? " + race" : ""}`; } } } } }) });
+  const next = PW.find(w => w.easy && w.w >= cur);
+  document.getElementById("planHoursNote").textContent = `Easy weeks (lighter marks) aim for the bottom of the phase's range${!next ? "" : next.w === cur ? "; this week is one" : `; the next one starts ${fmtD(next.w)}`}.`;
+
+  document.getElementById("mileSub").textContent = `Your best session in the last ${D.milestones.days / 7} weeks. Each group freezes on its deadline.`;
+  const F = { run_km: v => `${v.toFixed(1)} km`, brick_km: v => `${v.toFixed(1)} km`, ride_out_km: v => `${v.toFixed(1)} km`, ride_min: v => `${Math.floor(v)} min`,
+    swim_m: v => `${Math.round(v)} m`, swim_cont_m: v => `${Math.round(v)} m`, ow_m: v => `${Math.round(v)} m`, ow_count: v => String(v) };
+  const mb = clear("mileBox");
+  for (const g of D.milestones.groups) {
+    const over = t > g.by, n = g.items.filter(x => x.now >= x.target).length;
+    mb.append(el("h3", {}, `By ${fmtD(g.by)} · ${n} of ${g.items.length} ${over ? "reached" : "there now"}`));
+    for (const x of g.items) {
+      const ok = x.now >= x.target, pct = Math.min(100, Math.floor(100 * x.now / x.target));
+      mb.append(el("div", { class: "mile" }, el("div", { class: "top" }, el("span", {}, x.label),
+          el("span", { class: ok ? "st-good" : over ? "st-serious" : "" }, `${ok ? "✓ " : over ? "✗ " : ""}${x.now ? F[x.k](x.now) : "none yet"}`)),
+        el("div", { class: "track" + (ok ? " ok" : ""), role: "progressbar", "aria-label": x.label, "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, el("div", { style: `width:${pct}%` })),
+        el("div", { class: "small" }, x.d ? `${pct}% · ${x.k === "ow_count" ? "latest" : "done"} ${fmtD(x.d)}` : "0%")));
+    }
+  }
 }
 
 // Plan compliance covers last week and this week (Mon–Sun), independent of the date range.
@@ -539,7 +679,7 @@ function renderProgress(acts, well) {
       bar("Form (TSB)", tsb, tsb.map(v => (v >= 0 ? "rgba(57,135,229,0.45)" : "rgba(230,103,103,0.45)")), { borderRadius: 2, maxBarThickness: 8, borderWidth: 0, order: 3 })] },
     options: opts({ plugins: { tooltip: { callbacks: { label: c => c.dataset.type === "bar"
       ? ` Form: ${c.parsed.y > 0 ? "+" : ""}${c.parsed.y} (${formLabel(c.parsed.y)})` : ` ${c.dataset.label}: ${r1(c.parsed.y)}` } } } }) });
-  // Fitness vs the race-day target path (always from the path start to race day).
+  // Fitness vs the path the plan's hours lead to (always from the plan start to the A race).
   const tg = D.target;
   if (!showEmpty("cTarget", !tg, "Target path starts once there is wellness data")) {
     // Start 4 weeks before the path so the recent trend leads into it; mark today's value.
@@ -551,29 +691,27 @@ function renderProgress(acts, well) {
         line("Your fitness (CTL)", act, COL.Swim, { pointRadius: act.map((_, i) => (i === lastI ? 5 : 0)) }),
         line("Target path", td.map(d => tmap[d] ?? null), COL.muted, { borderDash: [5, 4], borderWidth: 1.5, tension: 0, spanGaps: false })] },
       options: opts({ plugins: { tooltip: { callbacks: { label: c => (c.parsed.y == null ? null : ` ${c.dataset.label}: ${c.parsed.y.toFixed(1)}`) } } } }) });
-    document.getElementById("targetNote").textContent = `Target: from fitness ${tg.start} to ${tg.peak} by ${fmtD(tg.peakDay)}, gaining about ${tg.ramp} in each build week, with a recovery week (−${tg.dip}) every ${tg.every}th week. Then a ${tg.taperDays}-day taper to about ${tg.race} on race morning, with form around ${tg.raceForm >= 0 ? "+" : "−"}${Math.abs(tg.raceForm)}. Above the dashed line = ahead of plan.` +
-      (tg.capped ? ` A peak of ${tg.goal} would need more than the +${tg.maxRamp} a week limit, so the path stops at ${tg.peak}.` : "");
+    document.getElementById("targetNote").textContent = `Where your plan's hours lead: from fitness ${tg.start} to a peak of about ${tg.peak} around ${fmtD(tg.peakDay)}, then about ${tg.race} on Lake 62 morning with form around ${tg.raceForm >= 0 ? "+" : "−"}${Math.abs(tg.raceForm)}. Uses the middle of each week's range at ${tg.loadPerHour} load per hour, your average from 26 Oct to 20 Dec. The races' own load isn't included. Above the dashed line = ahead of plan.`;
   }
 
-  // Weekly load the target path needs (dashed, like the path above) vs load done, Mon-Sun.
+  // Weekly load from the plan's hours (dashed, like the path above) vs load done, Mon-Sun.
   if (!showEmpty("cWeekLoad", !tg, "Target path starts once there is wellness data")) {
     const req = Object.fromEntries(tg.weeks.map(w => [w.w, w])), tw = [], cur = monday(D.today);
     for (let k = addDays(tg.from, -28); k <= tg.weeks[tg.weeks.length - 1].w; k = addDays(k, 7)) tw.push(k);
     const doneIn = k => Math.round(D.well.filter(w => w.d >= k && w.d <= addDays(k, 6) && w.d <= D.today).reduce((s, w) => s + (w.load || 0), 0));
-    const hrs = w => (w.h != null ? ` (≈ ${w.h.toFixed(1)} h)` : "");
+    const hrs = w => ` (${fmtRange(w.lo, w.hi)} h)`, kind = w => `${D.phases[w.phase].name}${w.easy ? ", easy" : ""}`;
     mk("cWeekLoad", { data: { labels: tw.map(fmtD), datasets: [
-        line("Required", tw.map(k => req[k]?.load ?? null), COL.ink2, { borderDash: [5, 4], tension: 0, pointRadius: 3, pointBackgroundColor: tw.map(k => (req[k]?.kind === "build" ? COL.ink2 : COL.surface)) }),
+        line("Planned", tw.map(k => req[k]?.load ?? null), COL.ink2, { borderDash: [5, 4], tension: 0, pointRadius: 3, pointBackgroundColor: tw.map(k => (req[k]?.easy ? COL.surface : COL.ink2)) }),
         bar("Done", tw.map(k => (k <= cur ? doneIn(k) : null)), COL.Swim)] },
       options: opts({ scales: { y: { beginAtZero: true } }, plugins: { tooltip: { callbacks: {
-        title: it => { const w = req[tw[it[0].dataIndex]]; return `Week of ${it[0].label}${w ? ` · ${w.kind}` : ""}`; },
+        title: it => { const w = req[tw[it[0].dataIndex]]; return `Week of ${it[0].label}${w ? ` · ${kind(w)}` : ""}`; },
         label: c => { if (c.parsed.y == null) return null; const w = req[tw[c.dataIndex]];
-          return c.dataset.label === "Required" ? ` Required: ${w.load}${hrs(w)}` : ` Done: ${c.parsed.y}`; } } } } }) });
+          return c.dataset.label === "Planned" ? ` Planned: ${w.load}${hrs(w)}` : ` Done: ${c.parsed.y}`; } } } } }) });
     const w = req[cur], done = doneIn(cur);
-    document.getElementById("weekLoadNote").textContent = (w ? `This week (${w.kind}): ${w.load} needed${hrs(w)}, ${done} done, ${done >= w.load ? "target reached" : `${w.load - done} to go`}. ` : "") +
-      `Hollow points are recovery and taper weeks.` + (tg.loadPerHour ? ` Hours assume your recent average of ${tg.loadPerHour} load per hour, padel included.` : "");
+    document.getElementById("weekLoadNote").textContent = (w ? `This week (${kind(w)}): ${w.load} planned${hrs(w)}, ${done} done, ${done >= w.load ? "target reached" : `${w.load - done} to go`}. ` : "") + `Hollow points are easy weeks. Races are left out of the planned load.`;
     const tb = clear("weekLoadTable");
-    tb.append(el("tr", {}, el("th", {}, "Week of"), el("th", {}, "Type"), el("th", {}, "Load"), el("th", {}, "Hours"), el("th", {}, "Fitness after")));
-    for (const x of tg.weeks) tb.append(el("tr", {}, el("td", {}, fmtD(x.w)), el("td", {}, x.kind), el("td", {}, String(x.load)), el("td", {}, x.h != null ? x.h.toFixed(1) : "–"), el("td", {}, x.ctl.toFixed(1))));
+    tb.append(el("tr", {}, el("th", {}, "Week of"), el("th", {}, "Phase"), el("th", {}, "Hours"), el("th", {}, "Load"), el("th", {}, "Fitness after")));
+    for (const x of tg.weeks) tb.append(el("tr", {}, el("td", {}, fmtD(x.w)), el("td", { style: "white-space:normal" }, kind(x)), el("td", {}, fmtRange(x.lo, x.hi)), el("td", {}, String(x.load)), el("td", {}, x.ctl.toFixed(1))));
   }
 
   // weekly CTL change (always weekly; the ramp flag is a weekly rule)
@@ -607,7 +745,7 @@ function renderPlan() {
       el("span", { class: "t" }, p.name + extra)));
   }
   document.getElementById("planNote").textContent = `Source: your intervals.icu calendar. A planned session counts as done if intervals.icu paired it with an activity, or an activity of the same sport exists that day. ` +
-    (D.planExcludedStrength ? `${D.planExcludedStrength} planned strength session(s) are excluded because strength isn't logged.` : "");
+    (D.planExcludedStrength ? `${D.planExcludedStrength} planned strength session(s) are left out because strength isn't logged, so they never count as missed.` : "");
 }
 
 function renderSwim(sw) {
@@ -649,7 +787,7 @@ function renderBike(rides, well) {
       options: opts({ plugins: { tooltip: { callbacks: { label: c => ` ${c.dataset.label}: ${c.parsed.y} W` } } } }) });
   const fh = D.ftp.history, prev = fh.length > 1 ? fh[fh.length - 2] : null, cur = fh[fh.length - 1];
   document.getElementById("ftpNote").textContent = `FTP ${cur.w} W since ${fmtD(cur.d)} (${cur.src})` +
-    (prev ? `, up from ${prev.w} W (${prev.w ? `${cur.w - prev.w >= 0 ? "+" : "−"}${Math.abs(cur.w - prev.w)} W` : ""}).` : ".") +
+    "." + (prev ? ` Before that: ${prev.w} W.` : "") +
     ` Read from intervals.icu each morning: update your FTP there (or let Zwift sync it) after a test. Values before ${fmtD(fh[0].d)} are ignored. eFTP is intervals.icu's rolling estimate from your rides.`;
 
   const KEY = [5, 15, 30, 60, 120, 300, 600, 1200, 1800, 2700, 3600, 5400, 7200];
@@ -684,7 +822,7 @@ function renderRun(runs) {
                   y: { reverse: true, title: { display: true, text: "Pace /km (faster ↑)", color: COL.muted }, ticks: { callback: fmtPace } } },
         plugins: { legend: { labels: { pointStyle: undefined, usePointStyle: true } }, tooltip: { callbacks: { title: it => { const r = it[0].raw.r; return `${fmtD(r.d)} · ${r.name}`; },
           label: c => { const r = c.raw.r; return ` ${(r.dist / 1000).toFixed(1)} km · ${fmtPace(r.pace)}/km · HR ${Math.round(r.hr)}`; } } } } }) });
-  document.getElementById("runNote").textContent = `Longer runs = ${D.longRunM / 1000} km or more. Run efficiency over time and pace at Z2 heart rate are in Heart-rate trends. The 13 Sep sprint-tri file (26.7 km logged as one run) is excluded; the race's separate 5 km run leg is shown as a triangle.`;
+  document.getElementById("runNote").textContent = `Longer runs = ${D.longRunM / 1000} km or more. Run efficiency over time and pace at Z2 heart rate are in Heart-rate trends. The 13 Sep sprint-tri file (26.7 km logged as one run) is excluded from run totals and run load; the race's separate 5 km run leg is shown as a triangle.`;
 }
 
 function baseline(vals) { // previous-28-day mean, needs >= 7 values
@@ -828,7 +966,7 @@ function scoreRows() {
   const wavg = (lo, hi, k) => mean(D.well.filter(w => w.d >= lo && w.d <= hi && w[k] != null).map(w => w[k]));
   const wcnt = k => [D.well.filter(w => w.d >= c && w.d <= t && w[k] != null).length, D.well.filter(w => w.d >= p && w.d <= pe && w[k] != null).length];
   const ctlAt = d => { const w = [...D.well].reverse().find(w => w.d <= d && w.ctl != null); return w ? w.ctl : null; };
-  const H = D.projection.history || [];
+  const H = D.estimate.history || [];
   const projAt = d => { const h = [...H].reverse().find(h => h.d <= d); return h ? h.Swim + h.T1 + h.Bike + h.T2 + h.Run : null; };
   const pool = a => a.sport === "Swim" && a.swim && a.swim.set && !a.swim.ow;
   const hm = v => fmtHM(v * 3600), km = v => `${(v / 1000).toFixed(1)} km`;
@@ -844,8 +982,8 @@ function scoreRows() {
     vol(null, "Hours / week"), vol("Swim", "Swim hours / week"), vol("Bike", "Bike hours / week"), vol("Run", "Run hours / week"), vol("Padel", "Padel hours / week"),
     row("Fitness", "Fitness (CTL)", [ctlAt(t), ctlAt(pe), null], "up", v => v.toFixed(1), 1,
       "intervals.icu's 42-day average daily training load, today vs 28 days ago. It only rises if you train consistently.", "cCtl"),
-    row("Fitness", "Projected finish", [projAt(t), projAt(pe), null], "down", fmtHMS, 30,
-      "The Olympic projection today vs 28 days ago. It only changes when a benchmark changes: a CSS test, a faster 5 km+ run, or a new FTP.", "cProjHist",
+    row("Fitness", "Benchmark estimate", [projAt(t), projAt(pe), null], "down", fmtHMS, 30,
+      "The automatic Lake 62 estimate today vs 28 days ago. Read the change, not the time: it assumes race endurance. It only changes when a benchmark changes: a CSS test, a faster 5 km+ run, or a new FTP.", "cProjHist",
       "Flat means no retest, not no progress."),
     row("Speed at Z2 heart rate", "Run pace at Z2", zr, "down", v => fmtPace(v) + "/km", 3,
       "Average running pace while your HR was 141–149 bpm (after the first 5 min), per run with 5+ min in that band, then averaged.", "cZ2Run"),
@@ -863,9 +1001,9 @@ function scoreRows() {
     row("Efficiency", "Bike EF (power ÷ HR)", avg(a => a.sport === "Bike" && a.ef && a.hr, a => a.ef), "up", v => v.toFixed(2), 0.02,
       "Efficiency factor: normalised power ÷ average HR, per Zwift ride.", "cEffIdx",
       "Changes with ride intensity, so easy and hard rides aren't comparable. Bike power at Z2 is the cleaner signal."),
-    row("Endurance", "Longest swim", longest("Swim"), "up", v => `${Math.round(v)} m`, 50, "Your longest single swim in each window. Race distance: 1,500 m.", "swimTable"),
-    row("Endurance", "Longest ride", longest("Bike"), "up", km, 1000, "Your longest single ride in each window. Race distance: 40 km.", "cPower"),
-    row("Endurance", "Longest run", longest("Run"), "up", km, 500, "Your longest single run in each window. Race distance: 10 km.", "cRunScatter"),
+    row("Endurance", "Longest swim", longest("Swim"), "up", v => `${Math.round(v)} m`, 50, "Your longest single swim in each window. Lake 62: 1,500 m.", "swimTable"),
+    row("Endurance", "Longest ride", longest("Bike"), "up", km, 1000, "Your longest single ride in each window. Lake 62: 39 km.", "cPower"),
+    row("Endurance", "Longest run", longest("Run"), "up", km, 500, "Your longest single run in each window. Lake 62: 10.5 km.", "cRunScatter"),
     row("Recovery", "Resting HR", [wavg(c, t, "rhr"), wavg(p, pe, "rhr"), wcnt("rhr")], "down", v => `${v.toFixed(1)} bpm`, 1,
       "Average morning resting HR from your watch. Lower usually means fitter or better recovered; a rise can mean fatigue, illness or poor sleep.", "cRhr"),
     row("Recovery", "Sleep / night", [wavg(c, t, "sleep"), wavg(p, pe, "sleep"), wcnt("sleep")], "up", hm, 0.15,
@@ -897,7 +1035,7 @@ function renderScore() {
   if (tv != null && w) {
     const diff = w.ctl - tv;
     al.append(el("li", {}, el("span", { class: "pill " + (diff < -2 ? "st-warning" : "st-good") }, diff < -2 ? "⚠ behind" : "✓ on track"),
-      el("span", { class: "t" }, `Fitness ${w.ctl.toFixed(1)} vs race-day target path ${tv.toFixed(1)} (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(1)}).`)));
+      el("span", { class: "t" }, `Fitness ${w.ctl.toFixed(1)} vs your plan's path ${tv.toFixed(1)} (${diff >= 0 ? "+" : "−"}${Math.abs(diff).toFixed(1)}).`)));
   }
   const tb = clear("scoreTable");
   tb.append(el("tr", {}, el("th", {}, "Metric"), el("th", {}, "Before"), el("th", {}, "Now"), el("th", {}, "Trend")));
@@ -929,34 +1067,28 @@ function renderScore() {
 function targetAt(d) { const p = D.target && D.target.path.find(x => x[0] === d); return p ? p[1] : null; }
 
 function renderProjection() {
-  const P = D.projection, L = P.legs, B = P.budget, tot = projTotal();
-  document.getElementById("projSub").textContent = tot
-    ? `Rough projection ${fmtHMS(tot)} – ${tot <= D.race.goal ? "under" : "over"} 3:00:00 by ${fmtHMS(Math.abs(tot - D.race.goal))}. Last sprint tri: ${D.race.lastSprint}. Not filtered by the date range.`
-    : "Not enough data for a projection yet.";
-  const legs = ["Swim", "Bike", "Run"].filter(k => L[k] != null);
-  const weak = legs.sort((a, b) => (L[b] - B[b]) / B[b] - (L[a] - B[a]) / B[a])[0];
+  const P = D.projection, E = D.estimate, W = D.weakest, [lo, hi] = projRange();
+  stamp(document.getElementById("projStamp"), "Written", P.date, ` · ${P.confidence} confidence`);
+  document.getElementById("projSub").textContent = `At your fitness on ${fmtDY(P.date)}: about ${fmtMin(lo)}–${fmtMin(hi)}. The fast end adds up to ${fmtMin(lo)}` +
+    (lo * 60 === D.goal ? ", so sub 3:00 needs every leg at its fast end or better." : ".") + ` Last sprint tri: ${D.lastSprint}.`;
   const tb = clear("projTable");
-  tb.append(el("tr", {}, el("th", {}, "Leg"), el("th", {}, "Projected"), el("th", {}, "Sub-3 budget"), el("th", {}, "Gap")));
-  for (const k of ["Swim", "T1", "Bike", "T2", "Run"]) {
-    const gap = L[k] != null ? L[k] - B[k] : null;
-    tb.append(el("tr", { class: k === weak ? "weak" : "" }, el("td", {}, k), el("td", {}, fmtHMS(L[k])), el("td", {}, fmtHMS(B[k])),
-      el("td", { class: gap == null ? "" : gap > 0 ? "st-serious" : "st-good" }, gap == null ? "–" : fmtDelta(gap))));
-  }
-  const bt = Object.values(B).reduce((a, b) => a + b, 0);
-  tb.append(el("tr", { class: "total" }, el("td", {}, "Total"), el("td", {}, fmtHMS(tot)), el("td", {}, fmtHMS(bt)), el("td", { class: tot > bt ? "st-serious" : "st-good" }, tot ? fmtDelta(tot - bt) : "–")));
-  const H = (P.history || []).filter(h => inRange(h.d));
-  const hTot = h => h.Swim + h.T1 + h.Bike + h.T2 + h.Run;
-  if (!showEmpty("cProjHist", !H.length, "No projection yet in this range"))
-    mk("cProjHist", { data: { labels: H.map(h => fmtD(h.d)), datasets: [
-        line("Projected finish", H.map(hTot), COL.accent, { stepped: true, tension: 0 }),
-        line("3:00:00 goal", H.map(() => D.race.goal), COL.muted, { borderWidth: 1, borderDash: [4, 4], tension: 0 })] },
+  tb.append(el("tr", {}, el("th", {}, "Leg"), el("th", {}, "Fast end"), el("th", {}, "Slow end")));
+  for (const [leg, a, b] of P.legs) tb.append(el("tr", { class: leg === W.leg ? "weak" : "" }, el("td", {}, leg), el("td", {}, `${a} min`), el("td", {}, `${b} min`)));
+  tb.append(el("tr", { class: "total" }, el("td", {}, "Total"), el("td", {}, fmtMin(lo)), el("td", {}, fmtMin(hi))));
+  clear("weakBox").append(el("li", {}, el("span", { class: "pill st-warning" }, "Weakest link"),
+    el("span", { class: "t" }, el("b", {}, W.title + ". "), W.text, " ", stamp(el("span", { class: "stamp" }), "Written", W.date))));
+
+  const tot = h => h.Swim + h.T1 + h.Bike + h.T2 + h.Run;
+  const H = (E.history || []).filter(h => inRange(h.d));
+  if (!showEmpty("cProjHist", !H.length, "No estimate yet in this range"))
+    mk("cProjHist", { data: { labels: H.map(h => fmtD(h.d)), datasets: [line("Benchmark estimate", H.map(tot), COL.accent, { stepped: true, tension: 0 })] },
       options: opts({ scales: { y: { ticks: { stepSize: 120, callback: v => fmtHMS(v) } } }, plugins: { tooltip: { callbacks: {
-        label: c => c.datasetIndex ? null : ` ${fmtHMS(c.parsed.y)} (${fmtDelta(c.parsed.y - D.race.goal)} vs 3:00)`,
-        afterLabel: c => { if (c.datasetIndex) return null; const h = H[c.dataIndex];
+        label: c => ` ${fmtHMS(c.parsed.y)}`,
+        afterLabel: c => { const h = H[c.dataIndex];
           return `Swim ${fmtHMS(h.Swim)} · Bike ${fmtHMS(h.Bike)} · Run ${fmtHMS(h.Run)} · T ${fmtHMS(h.T1 + h.T2)}`; } } } } }) });
-  const a = clear("projAssume"); P.assumptions.forEach(x => a.append(el("li", {}, x)));
-  const c = clear("projCross"); P.cross.forEach(x => c.append(el("li", {}, x)));
-  if (weak) { const pct = Math.round(100 * (L[weak] - B[weak]) / B[weak]); c.append(el("li", {}, `Weakest link = the swim, bike or run leg with the least margin against its sub-3 budget: ${weak} (${fmtDelta(L[weak] - B[weak])}, ${pct > 0 ? pct + "% over" : Math.abs(pct) + "% under"}).`)); }
+  document.getElementById("estNote").textContent = `Recalculated daily from your CSS, FTP and best runs for the Lake 62 distances. It assumes you can already hold those paces for the full race, so it reads faster than the projection above. Use it to see direction, not your finish time.`;
+  const a = clear("projAssume"); E.assumptions.forEach(x => a.append(el("li", {}, x)));
+  const c = clear("projCross"); E.cross.forEach(x => c.append(el("li", {}, x)));
 }
 
 function renderFlags() {

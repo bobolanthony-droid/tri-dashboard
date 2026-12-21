@@ -22,27 +22,60 @@ DATA = ROOT / "data"
 OUT = ROOT / "site" / "index.html"
 
 # --- Athlete rules -----------------------------------------------------------
-RACE_DATE = date(2027, 4, 15)           # "mid-April 2027"
+RACES = [
+    {"id": "boxend", "name": "Box End Sprint", "full": "ATW Box End Sprint, Bedford", "prio": "B", "date": "2027-05-23",
+     "dist": "750 m / 26 km / 5 km"},
+    {"id": "lake62", "name": "Lake 62 Olympic", "full": "Cotswolds Lake 62 Summer Events", "prio": "A", "date": "2027-06-26",
+     "dist": "1500 m / 39 km / 10.5 km", "note": "first Olympic, stretch goal sub 3:00"},
+]
+A_RACE_DAY = date.fromisoformat(RACES[-1]["date"])
+SWIM_M, BIKE_M, RUN_M = 1500, 39000, 10500      # A-race distances, used by the estimate
 GOAL_SECS = 3 * 3600
 LAST_SPRINT = "1:28"
 FTP_FROM = "2026-10-05"                 # FTP values before this date are ignored
-FTP_BASELINE = 176                      # Zwift ramp test on FTP_FROM; later values come from intervals.icu
+FTP_BASELINE = 176                      # Zwift ramp test on FTP_FROM
+# Working FTP confirmed by the athlete: replaces the 201 W the 15 Nov ramp test gave. FTPs recorded up to
+# FTP_CONFIRMED_ON are ignored; a different value in intervals.icu after that is picked up automatically.
+FTP_WORKING, FTP_WORKING_FROM, FTP_CONFIRMED_ON = 190, "2026-11-15", "2026-12-21"
 FTP_TEST_WORDS = ("ramp test", "ftp test")
 COMBINED_RACE_DATE = "2026-09-13"       # sprint tri logged as one 26.7 km "run"
+RACE_DAYS = {COMBINED_RACE_DATE} | {r["date"] for r in RACES}
 LONG_RUN_M = 6000                       # runs at/above this count as "longer"
 SWIM_REST_FACTOR = 1.35                 # a length slower than 1.35x median includes rest
 PBKDF2_ITER = 310_000
 Z2_WARMUP_S = 300                       # ignore the first 5 min (HR still rising)
 Z2_MIN_S = 300                          # a session needs 5+ min in the Z2 band to count
-# Fitness target path. To aim higher or lower, edit TARGET_PEAK_CTL only: the ramp and the weekly
-# loads are worked out from it (about 4-5 h/week supports 28-30).
-TARGET_PEAK_CTL = 29                    # fitness when the taper starts
-TARGET_FROM = "2026-12-21"              # first week of the path; it starts from the CTL of the day before
-TARGET_MAX_RAMP = 1.5                   # never ask for more than this CTL gain in a week
-TARGET_RECOVERY_EVERY = 4               # every 4th week is a recovery week...
-TARGET_RECOVERY_DIP = 0.5               # ...where CTL drops by this much
-TARGET_TAPER_DAYS = 10                  # days between the peak and race day
-TARGET_TAPER_LOAD = 0.5                 # daily load in the taper, as a share of the last build week's
+# Training plan: Mon-Sun weeks. "hours" is the weekly target range, one entry per week of the phase, with the
+# last entry repeating. Padel counts, races don't. Easy weeks aim for the bottom of the phase's range.
+PHASES = [
+    {"name": "Base", "from": "2026-12-21", "to": "2027-02-14", "hours": [(2, 3)]},
+    {"name": "Build", "from": "2027-02-15", "to": "2027-04-11", "hours": [(3, 3.5)]},
+    {"name": "Sprint-specific", "from": "2027-04-12", "to": "2027-05-16", "hours": [(3.5, 4)]},
+    {"name": "Race week, Box End", "from": "2027-05-17", "to": "2027-05-23", "hours": [(1.5, 1.5)], "race": "boxend"},
+    {"name": "Recover", "from": "2027-05-24", "to": "2027-05-30", "hours": [(1.5, 2)]},
+    {"name": "Olympic block", "from": "2027-05-31", "to": "2027-06-13", "hours": [(4, 4)]},
+    {"name": "Taper and race, Lake 62", "from": "2027-06-14", "to": "2027-06-26", "hours": [(2.5, 2.5), (1.5, 1.5)], "race": "lake62"},
+]
+EASY_WEEKS = {"2027-01-11", "2027-02-08", "2027-03-08", "2027-04-05", "2027-05-03"}
+PLAN_LOAD_PER_HOUR = 55                 # average load per training hour, 26 Oct - 20 Dec 2026, padel included
+
+# Milestones: best session in the last MILESTONE_DAYS days, frozen at each deadline. Metrics are in milestone_values().
+MILESTONE_DAYS = 42
+MILESTONES = [
+    {"by": "2027-02-14", "items": [("run_km", 8, "Run 8 km"), ("ride_min", 75, "Ride 75 min"), ("swim_m", 1800, "Swim session 1.8 km")]},
+    {"by": "2027-04-11", "items": [("run_km", 10, "Run 10 km"), ("ride_min", 90, "Ride 90 min"), ("swim_m", 2000, "Swim session 2 km")]},
+    {"by": "2027-05-16", "items": [("swim_cont_m", 1500, "Swim 1500 m continuous"), ("ride_out_km", 40, "Outdoor ride 40 km"),
+                                   ("ow_count", 2, "2 open-water swims")]},
+    {"by": "2027-06-13", "items": [("ow_m", 1500, "Open-water swim 1500 m"), ("brick_km", 5, "Brick with a 5-6 km run")]},
+]
+BRICK_GAP_MIN = 30                      # a run starting within this many minutes of a ride's end is a brick
+OW_PAUSE_MAX_S = 60                     # an open-water swim paused for longer than this isn't continuous
+
+# Written verdicts. Update the date whenever you change one: the page flags any older than 4 weeks.
+PROJECTION = {"date": "2026-12-21", "confidence": "low",
+              "legs": [("Swim", 31, 33), ("Transitions", 5, 5), ("Bike", 83, 87), ("Run", 61, 65)]}   # minutes
+WEAKEST = {"date": "2026-12-21", "leg": "Run", "title": "Run endurance",
+           "text": "Your longest run in the 6 weeks to 21 Dec was 6.7 km, and Lake 62 finishes with 10.5 km."}
 
 SPORTS = {
     "Swim": "Swim", "OpenWaterSwim": "Swim",
@@ -51,7 +84,13 @@ SPORTS = {
     "Run": "Run", "VirtualRun": "Run", "TrailRun": "Run",
     "Padel": "Padel",
 }
-EXCLUDED_TYPES = {"WeightTraining"}     # strength is not logged
+EXCLUDED_TYPES = {"WeightTraining"}     # strength is not logged, so it is never counted or shown as missed
+
+
+def is_strength(x):
+    """By type, or by name when the type isn't one of our sports (a "strength endurance" ride stays a ride)."""
+    return x.get("type") in EXCLUDED_TYPES or (
+        x.get("type") not in SPORTS and bool(re.search(r"\b(strength|gym|weights)\b", (x.get("name") or "").lower())))
 
 
 def load(name, default):
@@ -82,7 +121,8 @@ def github_repo():
 
 
 def is_combined_race(a):
-    return (a["start_date_local"][:10] == COMBINED_RACE_DATE and a.get("type") == "Run"
+    """The watch logs a whole triathlon as one long "run" next to the separate leg files."""
+    return (a["start_date_local"][:10] in RACE_DAYS and a.get("type") == "Run"
             and (a.get("distance") or 0) > 20000)
 
 
@@ -106,6 +146,88 @@ def swim_set_pace(a, iv):
     t = sum(x["moving_time"] for x in kept)
     return {"set": t / d * 100 if d else None, "avg": avg_incl_rest, "kept": len(kept),
             "dropped": len(lens) - len(kept), "ow": False}
+
+
+def swim_continuous(a, iv):
+    """Longest distance swum without a rest. The watch folds a wall rest into a length, so a length slower
+    than SWIM_REST_FACTOR x the median pace ends the block, as does a recorded rest."""
+    if a["type"] == "OpenWaterSwim":
+        paused = (a.get("elapsed_time") or 0) - (a.get("moving_time") or 0)
+        return a.get("distance") if paused <= OW_PAUSE_MAX_S else None
+    lens = swim_lengths(iv)
+    if not lens:
+        return None
+    med = statistics.median(x["moving_time"] / x["distance"] for x in lens)
+    best = cur = 0
+    for x in iv.get("icu_intervals") or []:
+        dist, secs = x.get("distance") or 0, x.get("moving_time") or 0
+        cur += dist
+        best = max(best, cur)
+        if not dist or secs / dist > SWIM_REST_FACTOR * med:
+            cur = 0
+    pool = a.get("pool_length")   # lengths are logged as 24-26 m, so round to whole ones
+    return round(best / pool) * pool if pool else best
+
+
+def milestone_values(acts, lo, hi):
+    """Best {metric: (value, day)} from training sessions between lo and hi; races don't count."""
+    xs = [r for r in acts if lo <= r["d"] <= hi and not r["race"]]
+    best = {}
+
+    def offer(k, v, d):
+        if v and v > best.get(k, (0, None))[0]:
+            best[k] = (v, d)
+
+    rides = [r for r in xs if r["sport"] == "Bike"]
+    for r in xs:
+        if r["sport"] == "Run":
+            offer("run_km", (r["dist"] or 0) / 1000, r["d"])
+            start = datetime.fromisoformat(r["start"])
+            for b in rides:
+                gap = (start - datetime.fromisoformat(b["start"])).total_seconds() - (b["el"] or b["mov"])
+                if -120 <= gap <= BRICK_GAP_MIN * 60:
+                    offer("brick_km", (r["dist"] or 0) / 1000, r["d"])
+        elif r["sport"] == "Bike":
+            offer("ride_min", r["mov"] / 60, r["d"])
+            if r["type"] != "VirtualRide" and not r["indoor"]:
+                offer("ride_out_km", (r["dist"] or 0) / 1000, r["d"])
+        elif r["sport"] == "Swim":
+            offer("swim_m", r["dist"], r["d"])
+            offer("swim_cont_m", r["swim"]["cont"], r["d"])
+            if r["type"] == "OpenWaterSwim":
+                offer("ow_m", r["dist"], r["d"])
+    ow = [r["d"] for r in xs if r["type"] == "OpenWaterSwim"]
+    if ow:
+        best["ow_count"] = (len(ow), max(ow))
+    return best
+
+
+def milestones(acts, today):
+    out = []
+    for m in MILESTONES:
+        end = min(today, m["by"])
+        lo = (date.fromisoformat(end) - timedelta(days=MILESTONE_DAYS - 1)).isoformat()
+        vals = milestone_values(acts, lo, end)
+        out.append({"by": m["by"], "items": [
+            {"k": k, "label": label, "target": target, "now": round(vals[k][0], 2) if k in vals else 0,
+             "d": vals[k][1] if k in vals else None} for k, target, label in m["items"]]})
+    return out
+
+
+def plan_weeks():
+    """One row per Mon-Sun week of the plan with its target hours; easy weeks aim for the bottom of the range."""
+    rows = []
+    for i, ph in enumerate(PHASES):
+        w, n = date.fromisoformat(ph["from"]), 0
+        while w.isoformat() <= ph["to"]:
+            lo, hi = ph["hours"][min(n, len(ph["hours"]) - 1)]
+            easy = w.isoformat() in EASY_WEEKS
+            end = min(w + timedelta(days=6), date.fromisoformat(ph["to"]))
+            race = next((r for r in RACES if w.isoformat() <= r["date"] <= end.isoformat()), None)
+            rows.append({"w": w.isoformat(), "phase": i, "lo": lo, "hi": lo if easy else hi, "easy": easy,
+                         "race": race["date"] if race else None})
+            w, n = w + timedelta(days=7), n + 1
+    return rows
 
 
 def css_from_test(a, iv, pool):
@@ -210,74 +332,50 @@ def z2_benchmark(a, sport):
     return {"lo": lo + 1, "hi": hi, "secs": len(vals), **({"pace": 1000 / m} if sport == "Run" else {"w": round(m)})}
 
 
-def target_path(wellness, load_per_hour):
-    """Daily target CTL and the weekly load that produces it, using intervals.icu's own formula
-    (CTL moves toward the day's load by 1 - e^(-1/42)). Mon-Sun weeks: build weeks share one ramp,
-    sized to hit TARGET_PEAK_CTL when the taper starts and capped at TARGET_MAX_RAMP; every
-    TARGET_RECOVERY_EVERY-th week dips; then the taper runs to race morning."""
-    before = [w for w in wellness if w["id"] < TARGET_FROM and w.get("ctl") is not None]
+def target_path(wellness, weeks):
+    """The daily CTL the plan's own hours lead to, using intervals.icu's formula (CTL moves toward the day's
+    load by 1 - e^(-1/42)). Each week's load is the middle of its hour range x PLAN_LOAD_PER_HOUR, spread
+    evenly over its days before any race. The races' own load is left out."""
+    first = weeks[0]["w"]
+    before = [w for w in wellness if w["id"] < first and w.get("ctl") is not None]
     if not before:
         return None
-    start, atl = before[-1]["ctl"], before[-1].get("atl") or before[-1]["ctl"]
-    first = date.fromisoformat(TARGET_FROM)
-    first -= timedelta(days=first.weekday())
-    taper_from = RACE_DATE - timedelta(days=TARGET_TAPER_DAYS)
-
-    # Blocks of [first day, days, kind]; the last one is short if the taper starts mid-week
-    blocks, d = [], first
-    while d < taper_from:
-        blocks.append([d, min(7, (taper_from - d).days), "build"])
-        d += timedelta(days=7)
-    for i in range(TARGET_RECOVERY_EVERY - 1, len(blocks) - 1, TARGET_RECOVERY_EVERY):
-        blocks[i][2] = "recovery"   # never the last block: the taper follows it
-    n_rec = sum(k == "recovery" for _, _, k in blocks)
-    build_weeks = sum(n / 7 for _, n, k in blocks if k == "build")
-    needed = (TARGET_PEAK_CTL - start + TARGET_RECOVERY_DIP * n_rec) / build_weeks if build_weeks else 0
-    ramp = max(0, min(needed, TARGET_MAX_RAMP))
-
-    ctl, path = start, [[(first - timedelta(days=1)).isoformat(), round(start, 1)]]
-    weeks = {}
-
-    def add_days(d0, n, load, kind):
-        nonlocal ctl, atl
-        for i in range(n):
+    ctl = start = before[-1]["ctl"]
+    atl = before[-1].get("atl") or ctl
+    path, rows, race_ctl, race_form = [[(date.fromisoformat(first) - timedelta(days=1)).isoformat(), round(ctl, 1)]], [], None, None
+    for w in weeks:
+        d0 = date.fromisoformat(w["w"])
+        total = (w["lo"] + w["hi"]) / 2 * PLAN_LOAD_PER_HOUR
+        n = (date.fromisoformat(w["race"]) - d0).days if w["race"] else 7
+        for i in range(7):
             d = d0 + timedelta(days=i)
+            if d > A_RACE_DAY:
+                break
+            if d == A_RACE_DAY:   # race morning: the fitness and form carried in from the day before
+                race_ctl, race_form = ctl, ctl - atl
+                path.append([d.isoformat(), round(ctl, 1)])
+                break
+            load = total / n if i < n else 0
             ctl += (load - ctl) * (1 - math.exp(-1 / 42))
             atl += (load - atl) * (1 - math.exp(-1 / 7))
             path.append([d.isoformat(), round(ctl, 1)])
-            w = weeks.setdefault((d - timedelta(days=d.weekday())).isoformat(), {"load": 0, "kind": kind})
-            w["load"] += load
-            w["ctl"] = round(ctl, 1)
-
-    build_load = 0
-    for d0, n, kind in blocks:
-        change = ramp * n / 7 if kind == "build" else -TARGET_RECOVERY_DIP
-        load = max(0, ctl + change / (1 - math.exp(-n / 42)))   # constant daily load giving that change
-        build_load = load if kind == "build" else build_load
-        add_days(d0, n, load, kind)
-    peak = ctl
-    add_days(taper_from, TARGET_TAPER_DAYS, build_load * TARGET_TAPER_LOAD, "taper")
-    path.append([RACE_DATE.isoformat(), round(ctl, 1)])
-
-    return {"from": first.isoformat(), "start": round(start, 1), "goal": TARGET_PEAK_CTL, "peak": round(peak, 1),
-            "peakDay": (taper_from - timedelta(days=1)).isoformat(), "ramp": round(ramp, 1), "maxRamp": TARGET_MAX_RAMP,
-            "capped": needed > TARGET_MAX_RAMP, "dip": TARGET_RECOVERY_DIP, "every": TARGET_RECOVERY_EVERY,
-            "taperDays": TARGET_TAPER_DAYS, "raceDay": RACE_DATE.isoformat(), "race": round(ctl, 1), "raceForm": round(ctl - atl),
-            "loadPerHour": round(load_per_hour) if load_per_hour else None, "path": path,
-            "weeks": [{"w": k, "load": 5 * round(v["load"] / 5), "kind": v["kind"], "ctl": v["ctl"],
-                       "h": round(v["load"] / load_per_hour, 1) if load_per_hour else None} for k, v in sorted(weeks.items())]}
+        rows.append({**w, "load": 5 * round(total / 5), "ctl": round(ctl, 1)})
+    peak_day, peak = max(path, key=lambda x: x[1])
+    return {"from": first, "start": round(start, 1), "peak": peak, "peakDay": peak_day, "raceDay": A_RACE_DAY.isoformat(),
+            "race": round(race_ctl, 1), "raceForm": round(race_form), "loadPerHour": PLAN_LOAD_PER_HOUR, "path": path, "weeks": rows}
 
 
 def ftp_history(acts_raw, athlete, today):
-    """FTP over time: the baseline, then intervals.icu's FTP as recorded on each later ride plus the
-    current Ride setting. A test ride still carries the old FTP, so a new value is dated to the latest
+    """FTP over time: the baseline, the confirmed working FTP, then intervals.icu's FTP as recorded on each
+    ride after FTP_CONFIRMED_ON plus the current Ride setting. A test ride still carries the old FTP, so a new value is dated to the latest
     ramp/FTP test since the previous change, or else to the day it first appears."""
-    hist = [{"d": FTP_FROM, "w": FTP_BASELINE, "src": "Zwift ramp test"}]
-    rides = sorted((a for a in acts_raw if SPORTS.get(a.get("type")) == "Bike" and a["start_date_local"][:10] > FTP_FROM),
+    hist = [{"d": FTP_FROM, "w": FTP_BASELINE, "src": "Zwift ramp test"},
+            {"d": FTP_WORKING_FROM, "w": FTP_WORKING, "src": "your working FTP, set after the ramp test"}]
+    rides = sorted((a for a in acts_raw if SPORTS.get(a.get("type")) == "Bike" and a["start_date_local"][:10] > FTP_CONFIRMED_ON),
                    key=lambda a: a["start_date_local"])
     seen = [(a["start_date_local"][:10], a["icu_ftp"]) for a in rides if a.get("icu_ftp")]
     setting = next((x.get("ftp") for x in athlete.get("sportSettings", []) if "Ride" in (x.get("types") or [])), None)
-    if setting:
+    if setting and today >= FTP_CONFIRMED_ON:
         seen.append((today, setting))
     tests = [(a["start_date_local"][:10], a.get("name") or "FTP test") for a in rides
              if any(w in (a.get("name") or "").lower() for w in FTP_TEST_WORDS)]
@@ -296,25 +394,25 @@ def ftp_at(hist, d):
 
 
 def run_estimates(acts, legs, as_of):
-    """10 km estimates from the race run leg and the best fresh run of 4.8 km+, known by `as_of`."""
+    """A-race run estimates from the race run leg and the best fresh run of 4.8 km+, known by `as_of`."""
     est = []
     if "Run" in legs and legs["Run"][1]["dist"] and legs["Run"][1]["d"] <= as_of:
         r = legs["Run"][1]
-        est.append(("sprint run leg off the bike", riegel(r["mov"], r["dist"], 10000)))
+        est.append(("sprint run leg off the bike", riegel(r["mov"], r["dist"], RUN_M)))
     fresh = [r for r in acts if r["sport"] == "Run" and not r["race"] and (r["dist"] or 0) >= 4800 and r["d"] <= as_of]
     if fresh:
         best = min(fresh, key=lambda r: r["pace"])
         est.append((f"best training run {best['d']} ({best['dist'] / 1000:.1f} km) +4% off-bike",
-                    riegel(best["mov"], best["dist"], 10000) * 1.04))
+                    riegel(best["mov"], best["dist"], RUN_M) * 1.04))
     return est
 
 
 def leg_times(acts, css_hist, thr_pace, mass, legs, t1, t2, as_of, ftp_hist):
-    """Projected leg times using only what was known on `as_of` (same model as the main projection)."""
+    """Estimated leg times using only what was known on `as_of`."""
     css = css_at(css_hist, as_of, thr_pace)
     est = run_estimates(acts, legs, as_of)
-    return {"Swim": (css + 4) * 15 if css else None, "T1": t1,
-            "Bike": 40000 / bike_speed(0.80 * ftp_at(ftp_hist, as_of), mass) if ftp_at(ftp_hist, as_of) else None,
+    return {"Swim": (css + 4) * SWIM_M / 100 if css else None, "T1": t1,
+            "Bike": BIKE_M / bike_speed(0.80 * ftp_at(ftp_hist, as_of), mass) if ftp_at(ftp_hist, as_of) else None,
             "T2": t2, "Run": statistics.mean(t for _, t in est) if est else None}
 
 
@@ -335,7 +433,7 @@ def main():
     weight = athlete.get("icu_weight") or athlete.get("weight")
 
     acts, flags, css_tests = [], [], []
-    combined = None
+    combined = []
     race_day_legs = []
     css_events = [e for e in events if "css" in (e.get("name") or "").lower()]
     css_event_acts = {e.get("paired_activity_id") for e in css_events}
@@ -345,36 +443,36 @@ def main():
 
     for a in acts_raw:
         t = a.get("type")
-        if t in EXCLUDED_TYPES:
+        if is_strength(a):
             continue
         d = a["start_date_local"][:10]
         if a.get("_note"):
             flags.append({"d": d, "kind": "Strava stub", "msg": f"{a.get('name', 'Activity')}: no data via API (Strava import)"})
             continue
         if is_combined_race(a):
-            combined = a
+            combined.append(a)
             continue
         sport = SPORTS.get(t, "Other")
         hr = a.get("average_heartrate") or None
         iv = load(f"intervals/{a['id']}.json", {})
         row = {
-            "id": a["id"], "d": d, "time": a["start_date_local"][11:16], "type": t, "sport": sport,
+            "id": a["id"], "d": d, "start": a["start_date_local"][:19], "indoor": bool(a.get("trainer")), "type": t, "sport": sport,
             "name": a.get("name") or t, "dist": a.get("distance"), "mov": a.get("moving_time") or 0,
             "el": a.get("elapsed_time"), "load": a.get("icu_training_load"), "hr": hr,
             "w": a.get("icu_average_watts"), "np": a.get("icu_weighted_avg_watts"),
             "ef": a.get("icu_efficiency_factor"), "dec": a.get("decoupling"), "src": a.get("source"),
-            "race": d == COMBINED_RACE_DATE,
+            "race": d in RACE_DAYS,
         }
         hrr = a.get("icu_hrr") or {}
         if hrr.get("start_bpm") and hrr.get("end_bpm"):
             # HR drop in the 60 s after the hardest effort; a bigger drop = fitter
             row["hrr"] = {"drop": hrr["start_bpm"] - hrr["end_bpm"], "from": hrr["start_bpm"]}
-        if row["race"]:
+        if d == COMBINED_RACE_DATE:   # the last sprint feeds the estimate
             race_day_legs.append((a, row))
         if sport == "Bike" and a.get("icu_ftp") and d < FTP_FROM:
             old_ftp_rides += 1
         if sport == "Swim":
-            row["swim"] = swim_set_pace(a, iv)
+            row["swim"] = {**swim_set_pace(a, iv), "cont": swim_continuous(a, iv)}
             if hr and row["swim"]["set"] and not row["swim"]["ow"]:
                 row["mpb"] = (100 / row["swim"]["set"]) * 60 / hr  # metres per heartbeat, swimming lengths only
             # A CSS test: paired with a planned "CSS" workout, named "CSS", or on the day of an unpaired one
@@ -407,15 +505,15 @@ def main():
         if row["load"] is None and row["src"] != "MANUAL":
             flags.append({"d": d, "kind": "No load", "msg": f"{name}: no training load computed"})
 
-    if combined:
-        flags.append({"d": COMBINED_RACE_DATE, "kind": "Race file",
-                      "msg": f"{combined.get('name')} ({combined['distance'] / 1000:.1f} km) is the whole sprint tri logged as one run. "
-                             "Excluded from hours and run stats; the separate swim, bike and run leg files are used instead. "
+    for a in combined:
+        flags.append({"d": a["start_date_local"][:10], "kind": "Race file",
+                      "msg": f"{a.get('name')} ({a['distance'] / 1000:.1f} km) is a whole triathlon logged as one run. "
+                             "Excluded from hours, run totals and run load; the separate swim, bike and run leg files are used instead. "
                              "It also pollutes intervals.icu's run pace curve - consider changing its type there."})
     if old_ftp_rides:
         flags.append({"d": FTP_FROM, "kind": "Old FTP",
-                      "msg": f"{old_ftp_rides} ride(s) before {FTP_FROM} carry an old FTP (250 W); ignored. From {FTP_FROM} the FTP is "
-                             f"{FTP_BASELINE} W, then whatever intervals.icu records after each new test"})
+                      "msg": f"{old_ftp_rides} ride(s) before {FTP_FROM} carry an old FTP (250 W); ignored. The working FTP is "
+                             f"{FTP_WORKING} W, until intervals.icu records a new one"})
 
     well_rows = []
     for w in wellness:
@@ -435,7 +533,7 @@ def main():
     used = set()
     plan, excluded_strength = [], 0
     for e in sorted((e for e in events if e.get("category") == "WORKOUT"), key=lambda e: e["start_date_local"]):
-        if e.get("type") in EXCLUDED_TYPES:
+        if is_strength(e):
             excluded_strength += 1
             continue
         d = e["start_date_local"][:10]
@@ -461,7 +559,7 @@ def main():
             status = "upcoming" if d > today else ("today" if d == today else "missed")
         plan.append({"d": d, "sport": sport, "name": e.get("name") or e.get("type"), "status": status, "act": act})
 
-    # --- Race projection ---------------------------------------------------------
+    # --- Benchmark estimate for the A race (trend only; the projection itself is PROJECTION) ---
     assumptions = []
     css_hist = css_history(acts_raw, swim_set.get("threshold_pace"), sorted(set(css_attempts)), css_tests, today)
     css = css_at(css_hist, today, thr_pace)
@@ -478,23 +576,23 @@ def main():
     # Tests whose result neither the watch nor a later intervals.icu change provides
     css_missed = [d for d in sorted(set(css_attempts)) if not any(h["d"] == d for h in css_hist)]
     swim_pace = css + 4 if css else None
-    swim_t = swim_pace * 15 if swim_pace else None
-    assumptions.append(f"Swim: 1500 m at CSS + 4 s/100 m. CSS from {css_src}. Wetsuit gain assumed to cancel sighting and the mass start.")
+    swim_t = swim_pace * SWIM_M / 100 if swim_pace else None
+    assumptions.append(f"Swim: {SWIM_M} m at CSS + 4 s/100 m. CSS from {css_src}. Wetsuit gain assumed to cancel sighting and the mass start.")
 
     mass = (weight or 75) + 9
     ftp_hist = ftp_history(acts_raw, athlete, today)
     ftp_now = ftp_hist[-1]
     race_w = 0.80 * ftp_now["w"]
     v = bike_speed(race_w, mass)
-    bike_t = 40000 / v
-    assumptions.append(f"Bike: 40 km flat, no wind, at 80% of FTP {ftp_now['w']} W (since {ftp_now['d']}, {ftp_now['src']}) = {race_w:.0f} W; CdA 0.32 m² (road bike, drops), "
+    bike_t = BIKE_M / v
+    assumptions.append(f"Bike: {BIKE_M / 1000:g} km flat, no wind, at 80% of FTP {ftp_now['w']} W (since {ftp_now['d']}, {ftp_now['src']}) = {race_w:.0f} W; CdA 0.32 m² (road bike, drops), "
                        f"Crr 0.005, rider {f'{weight:.0f} kg (intervals.icu)' if weight else '75 kg (no weight in intervals.icu)'} + 9 kg bike "
                        f"-> {v * 3.6:.1f} km/h.")
 
     legs = {SPORTS.get(a["type"]): (a, r) for a, r in race_day_legs}
     run_est = run_estimates(acts, legs, today)
     run_t = statistics.mean(t for _, t in run_est) if run_est else None
-    assumptions.append("Run: 10 km = mean of " + "; ".join(f"{n} -> {int(t // 60)}:{int(t % 60):02d}" for n, t in run_est)
+    assumptions.append(f"Run: {RUN_M / 1000:g} km = mean of " + "; ".join(f"{n} -> {int(t // 60)}:{int(t % 60):02d}" for n, t in run_est)
                        + ". Scaled with Riegel (exponent 1.06).")
 
     t1, t2, t1_src, t2_src = 180, 90, "default", "default"
@@ -509,11 +607,9 @@ def main():
             t2, t2_src = mt2, "gap between your sprint bike and run files"
     assumptions.append(f"Transitions: T1 {int(t1 // 60)}:{int(t1 % 60):02d} ({t1_src}), T2 {int(t2 // 60)}:{int(t2 % 60):02d} ({t2_src}).")
 
-    budget = {"Swim": 32 * 60, "T1": 180, "Bike": 85 * 60, "T2": 90, "Run": 58 * 60 + 30}  # totals 3:00:00
-    proj = {"Swim": swim_t, "T1": t1, "Bike": bike_t, "T2": t2, "Run": run_t}
-    assumptions.append("Sub-3:00 budget (totals 3:00:00) used for the weakest link: swim 32:00, T1 3:00, bike 1:25:00, T2 1:30, run 58:30.")
+    legs_now = {"Swim": swim_t, "T1": t1, "Bike": bike_t, "T2": t2, "Run": run_t}
 
-    # Projection as it stood on each past day (only benchmarks known by then), for the trend chart.
+    # The estimate as it stood on each past day (only benchmarks known by then), for the trend chart.
     history = []
     d = date.fromisoformat(FTP_FROM)
     while d.isoformat() <= today:
@@ -529,27 +625,27 @@ def main():
     if "Bike" in legs and legs["Bike"][1]["dist"]:
         r = legs["Bike"][1]
         cross.append(f"Sprint bike leg: {r['dist'] / 1000:.1f} km at {r['dist'] / r['mov'] * 3.6:.1f} km/h (no power recorded); "
-                     f"at that speed 40 km = {int(40000 / (r['dist'] / r['mov']) // 60)} min")
-    sens = (40000 / bike_speed(race_w + 10, mass) - bike_t)
+                     f"at that speed {BIKE_M / 1000:g} km = {int(BIKE_M / (r['dist'] / r['mov']) // 60)} min")
+    sens = (BIKE_M / bike_speed(race_w + 10, mass) - bike_t)
     cross.append(f"Bike sensitivity: +10 W race power changes the bike split by {sens / 60:+.1f} min")
 
-    # Typical load per training hour over the last 8 weeks, to express the weekly targets in hours
-    recent = [r for r in acts if r["load"] and r["mov"] and r["d"] >= (date.today() - timedelta(days=56)).isoformat()]
-    load_per_hour = sum(r["load"] for r in recent) / (sum(r["mov"] for r in recent) / 3600) if recent else None
-
+    weeks = plan_weeks()
     payload = {
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"), "today": today,
         "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "lastSync": state.get("last_run"),
-        "race": {"date": RACE_DATE.isoformat(), "goal": GOAL_SECS, "lastSprint": LAST_SPRINT},
+        "races": RACES, "goal": GOAL_SECS, "lastSprint": LAST_SPRINT,
+        "phases": [{k: ph.get(k) for k in ("name", "from", "to", "hours", "race")} for ph in PHASES], "planWeeks": weeks,
+        "milestones": {"days": MILESTONE_DAYS, "groups": milestones(acts, today)},
+        "projection": PROJECTION, "weakest": WEAKEST,
         "ftp": {"w": ftp_now["w"], "history": ftp_hist},
         "longRunM": LONG_RUN_M,
-        "target": target_path(wellness, load_per_hour),
+        "target": target_path(wellness, weeks),
         "acts": acts, "well": well_rows, "plan": plan, "planExcludedStrength": excluded_strength,
         "css": {"history": css_hist, "threshold": thr_pace, "missed": css_missed},
         "curves": {"power": [{"id": c.get("id"), "label": power_label(c.get("id"), c.get("label")), "secs": c.get("secs"), "values": c.get("values")}
                              for c in ((curves.get("power_ride") or {}).get("list") or [])]},
-        "projection": {"legs": proj, "budget": budget, "assumptions": assumptions, "cross": cross, "history": history},
+        "estimate": {"legs": legs_now, "assumptions": assumptions, "cross": cross, "history": history},
         "flags": sorted(flags, key=lambda f: f["d"], reverse=True),
     }
 
