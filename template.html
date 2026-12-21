@@ -600,13 +600,13 @@ function renderRoad() {
   D.phases.forEach((ph, i) => {
     const ws = PW.filter(w => w.phase === i), st = state(ph), done = ws.filter(w => addDays(w.w, 6) < t);
     const race = D.races.find(r => r.id === ph.race);
-    const target = ph.hours.map(([lo, hi]) => `${fmtRange(lo, hi)} h`).join(", then ") + (ph.hours.length > 1 ? "" : ws.length > 1 ? "/week" : "") + (race ? " + race" : "");
-    const row = el("div", { class: "phase " + st }, el("div", {}, el("b", {}, ph.name), st === "now" ? el("span", { class: "small" }, ` · now, week ${ws.findIndex(w => w.w === cur) + 1} of ${ws.length}`) : null),
+    const target = ph.pause ? "no target" : ph.hours.map(([lo, hi]) => `${fmtRange(lo, hi)} h`).join(", then ") + (ph.hours.length > 1 ? "" : ws.length > 1 ? "/week" : "") + (race ? " + race" : "");
+    const row = el("div", { class: "phase " + st }, el("div", {}, el("b", {}, ph.name), st === "now" ? el("span", { class: "small" }, ph.pause ? ` · now, until ${fmtD(addDays(ph.to, 1))}` : ` · now, week ${ws.findIndex(w => w.w === cur) + 1} of ${ws.length}`) : null),
       el("div", { class: "r" }, target), el("div", { class: "small" }, `${fmtD(ph.from)} – ${fmtD(ph.to)}`),
-      el("div", { class: "r small" }, done.length ? `averaged ${fmtH1(done.reduce((s, w) => s + weekHours(w.w), 0) / done.length)} h` : ""));
+      el("div", { class: "r small" }, !done.length ? "" : ph.pause ? `${fmtHM(done.reduce((s, w) => s + weekHours(w.w), 0) * 3600)} bonus` : `averaged ${fmtH1(done.reduce((s, w) => s + weekHours(w.w), 0) / done.length)} h`));
     if (st === "now") {
       const w = ws.find(x => x.w === cur), h = weekHours(cur), left = Math.round((w.lo - h) * 60) / 60;
-      row.append(el("div", { style: "grid-column:1/-1" }, `This week: ${fmtHM(h * 3600)} of ${fmtRange(w.lo, w.hi)} h${w.easy ? " (easy week)" : ""}. ` +
+      row.append(el("div", { style: "grid-column:1/-1" }, ph.pause ? (h ? `This week: ${fmtHM(h * 3600)}, all bonus.` : "Nothing to do. Anything you fancy is a bonus.") : `This week: ${fmtHM(h * 3600)} of ${fmtRange(w.lo, w.hi)} h${w.easy ? " (easy week)" : ""}. ` +
         (left > 0 ? `${fmtHM(left * 3600)} to go.` : h > w.hi + 0.25 ? "Above the target." : "Target reached.")));
     }
     list.append(row);
@@ -621,7 +621,7 @@ function renderRoad() {
     options: opts({ scales: { y: { beginAtZero: true, suggestedMax: 5, ticks: { callback: v => `${v} h` } } }, plugins: { tooltip: { callbacks: {
       title: it => { const w = by[wks[it[0].dataIndex]]; return `Week of ${it[0].label}${w ? ` · ${D.phases[w.phase].name}${w.easy ? " (easy)" : ""}` : ""}`; },
       label: c => { if (c.raw == null) return null; const w = by[wks[c.dataIndex]];
-        return c.dataset.label === "Done" ? ` Done: ${fmtHM(c.raw * 3600)}` : ` Target: ${fmtRange(w.lo, w.hi)} h${w.race ? " + race" : ""}`; } } } } }) });
+        return c.dataset.label === "Done" ? ` Done: ${fmtHM(c.raw * 3600)}${w?.pause ? " (bonus)" : ""}` : w.pause ? " No target, anything is a bonus" : ` Target: ${fmtRange(w.lo, w.hi)} h${w.race ? " + race" : ""}`; } } } } }) });
   const next = PW.find(w => w.easy && w.w >= cur);
   document.getElementById("planHoursNote").textContent = `Easy weeks (lighter marks) aim for the bottom of the phase's range${!next ? "" : next.w === cur ? "; this week is one" : `; the next one starts ${fmtD(next.w)}`}.`;
 
@@ -691,7 +691,7 @@ function renderProgress(acts, well) {
         line("Your fitness (CTL)", act, COL.Swim, { pointRadius: act.map((_, i) => (i === lastI ? 5 : 0)) }),
         line("Target path", td.map(d => tmap[d] ?? null), COL.muted, { borderDash: [5, 4], borderWidth: 1.5, tension: 0, spanGaps: false })] },
       options: opts({ plugins: { tooltip: { callbacks: { label: c => (c.parsed.y == null ? null : ` ${c.dataset.label}: ${c.parsed.y.toFixed(1)}`) } } } }) });
-    document.getElementById("targetNote").textContent = `Where your plan's hours lead: from fitness ${tg.start} to a peak of about ${tg.peak} around ${fmtD(tg.peakDay)}, then about ${tg.race} on Lake 62 morning with form around ${tg.raceForm >= 0 ? "+" : "−"}${Math.abs(tg.raceForm)}. Uses the middle of each week's range at ${tg.loadPerHour} load per hour, your average from 26 Oct to 20 Dec. The races' own load isn't included. Above the dashed line = ahead of plan.`;
+    document.getElementById("targetNote").textContent = `Where your plan's hours lead: from fitness ${tg.start}${tg.low ? `, down to about ${tg.low} by the end of the pause if you do nothing, then up` : ""} to a peak of about ${tg.peak} around ${fmtD(tg.peakDay)}, then about ${tg.race} on Lake 62 morning with form around ${tg.raceForm >= 0 ? "+" : "−"}${Math.abs(tg.raceForm)}. Uses the middle of each week's range at ${tg.loadPerHour} load per hour, your average from 26 Oct to 20 Dec. The races' own load isn't included. Above the dashed line = ahead of plan.`;
   }
 
   // Weekly load from the plan's hours (dashed, like the path above) vs load done, Mon-Sun.
@@ -708,7 +708,7 @@ function renderProgress(acts, well) {
         label: c => { if (c.parsed.y == null) return null; const w = req[tw[c.dataIndex]];
           return c.dataset.label === "Planned" ? ` Planned: ${w.load}${hrs(w)}` : ` Done: ${c.parsed.y}`; } } } } }) });
     const w = req[cur], done = doneIn(cur);
-    document.getElementById("weekLoadNote").textContent = (w ? `This week (${kind(w)}): ${w.load} planned${hrs(w)}, ${done} done, ${done >= w.load ? "target reached" : `${w.load - done} to go`}. ` : "") + `Hollow points are easy weeks. Races are left out of the planned load.`;
+    document.getElementById("weekLoadNote").textContent = (w?.pause ? `Planned pause: no load needed this week, ${done} done as a bonus. ` : w ? `This week (${kind(w)}): ${w.load} planned${hrs(w)}, ${done} done, ${done >= w.load ? "target reached" : `${w.load - done} to go`}. ` : "") + `Hollow points are easy weeks. Races are left out of the planned load.`;
     const tb = clear("weekLoadTable");
     tb.append(el("tr", {}, el("th", {}, "Week of"), el("th", {}, "Phase"), el("th", {}, "Hours"), el("th", {}, "Load"), el("th", {}, "Fitness after")));
     for (const x of tg.weeks) tb.append(el("tr", {}, el("td", {}, fmtD(x.w)), el("td", { style: "white-space:normal" }, kind(x)), el("td", {}, fmtRange(x.lo, x.hi)), el("td", {}, String(x.load)), el("td", {}, x.ctl.toFixed(1))));
@@ -1028,9 +1028,14 @@ function renderScore() {
   for (const sp of ["Swim", "Bike", "Run"]) {
     const last = D.acts.filter(a => a.sport === sp && !a.race).map(a => a.d).sort().pop();
     const gap = last ? Math.round((new Date(D.today) - new Date(last)) / 864e5) : null;
-    if (gap == null || gap >= 10) al.append(el("li", {}, el("span", { class: "pill st-serious" }, "⚠ gap"),
+    // A planned pause isn't a gap: count from its last day if there was nothing since.
+    const pauseEnd = D.phases.filter(p => p.pause && p.from <= D.today).map(p => (p.to < D.today ? p.to : D.today)).sort().pop();
+    const since = last && pauseEnd > last ? Math.round((new Date(D.today) - new Date(pauseEnd)) / 864e5) : gap;
+    if (since == null || since >= 10) al.append(el("li", {}, el("span", { class: "pill st-serious" }, "⚠ gap"),
       el("span", { class: "t" }, gap == null ? `No ${sp.toLowerCase()} logged yet.` : `No ${sp.toLowerCase()} for ${gap} days (last: ${fmtD(last)}).`)));
   }
+  const pz = D.phases.find(p => p.pause && p.from <= D.today && p.to >= addDays(D.today, -27));
+  if (pz) al.append(el("li", {}, el("span", { class: "pill st-muted" }, "Pause"), el("span", { class: "t" }, `The last 4 weeks include your planned pause (${fmtD(pz.from)} – ${fmtD(pz.to)}), so lower volume and fitness are expected.`)));
   const tv = D.target && targetAt(D.today), w = latestWell();
   if (tv != null && w) {
     const diff = w.ctl - tv;

@@ -46,9 +46,10 @@ PBKDF2_ITER = 310_000
 Z2_WARMUP_S = 300                       # ignore the first 5 min (HR still rising)
 Z2_MIN_S = 300                          # a session needs 5+ min in the Z2 band to count
 # Training plan: Mon-Sun weeks. "hours" is the weekly target range, one entry per week of the phase, with the
-# last entry repeating. Padel counts, races don't. Easy weeks aim for the bottom of the phase's range.
+# last entry repeating. Padel counts, races don't. "pause" phases have no target: anything done is a bonus. Easy weeks aim for the bottom of the phase's range.
 PHASES = [
-    {"name": "Base", "from": "2026-12-21", "to": "2027-02-14", "hours": [(2, 3)]},
+    {"name": "Planned pause", "from": "2026-12-21", "to": "2027-01-03", "hours": [(0, 0)], "pause": True},
+    {"name": "Base", "from": "2027-01-04", "to": "2027-02-14", "hours": [(2, 3)]},
     {"name": "Build", "from": "2027-02-15", "to": "2027-04-11", "hours": [(3, 3.5)]},
     {"name": "Sprint-specific", "from": "2027-04-12", "to": "2027-05-16", "hours": [(3.5, 4)]},
     {"name": "Race week, Box End", "from": "2027-05-17", "to": "2027-05-23", "hours": [(1.5, 1.5)], "race": "boxend"},
@@ -224,7 +225,7 @@ def plan_weeks():
             easy = w.isoformat() in EASY_WEEKS
             end = min(w + timedelta(days=6), date.fromisoformat(ph["to"]))
             race = next((r for r in RACES if w.isoformat() <= r["date"] <= end.isoformat()), None)
-            rows.append({"w": w.isoformat(), "phase": i, "lo": lo, "hi": lo if easy else hi, "easy": easy,
+            rows.append({"w": w.isoformat(), "phase": i, "lo": lo, "hi": lo if easy else hi, "easy": easy, "pause": bool(ph.get("pause")),
                          "race": race["date"] if race else None})
             w, n = w + timedelta(days=7), n + 1
     return rows
@@ -360,8 +361,10 @@ def target_path(wellness, weeks):
             atl += (load - atl) * (1 - math.exp(-1 / 7))
             path.append([d.isoformat(), round(ctl, 1)])
         rows.append({**w, "load": 5 * round(total / 5), "ctl": round(ctl, 1)})
+    pauses = [w for w in weeks if w["pause"]]
+    low = dict(path)[(date.fromisoformat(pauses[-1]["w"]) + timedelta(days=6)).isoformat()] if pauses else None
     peak_day, peak = max(path, key=lambda x: x[1])
-    return {"from": first, "start": round(start, 1), "peak": peak, "peakDay": peak_day, "raceDay": A_RACE_DAY.isoformat(),
+    return {"from": first, "start": round(start, 1), "low": low, "peak": peak, "peakDay": peak_day, "raceDay": A_RACE_DAY.isoformat(),
             "race": round(race_ctl, 1), "raceForm": round(race_form), "loadPerHour": PLAN_LOAD_PER_HOUR, "path": path, "weeks": rows}
 
 
@@ -635,7 +638,7 @@ def main():
         "generatedUtc": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "lastSync": state.get("last_run"),
         "races": RACES, "goal": GOAL_SECS, "lastSprint": LAST_SPRINT,
-        "phases": [{k: ph.get(k) for k in ("name", "from", "to", "hours", "race")} for ph in PHASES], "planWeeks": weeks,
+        "phases": [{k: ph.get(k) for k in ("name", "from", "to", "hours", "race", "pause")} for ph in PHASES], "planWeeks": weeks,
         "milestones": {"days": MILESTONE_DAYS, "groups": milestones(acts, today)},
         "projection": PROJECTION, "weakest": WEAKEST,
         "ftp": {"w": ftp_now["w"], "history": ftp_hist},
